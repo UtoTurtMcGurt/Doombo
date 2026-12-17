@@ -1610,7 +1610,8 @@ boolean [int] locket_needed(string code, string [int] journal) {
 boolean record_locket(string page, string [int] journal) {
     int i = to_int(last_monster()) - 2554;
     if (i < 0 || i > 25) return false;
-    string status = contains_text(page, "a photo of your foe appears inside it") ? "stored" :
+    // Plural-named demons (Fleshpile, Headstack, Quisling Souls) get "your foes".
+    string status = find(create_matcher("a photo of your foes? appears inside it", page)) ? "stored" :
         contains_text(page, "Light glints off of your locket") ? "already" :
         contains_text(page, "would be too painful") ? "refused" : "";
     if (status == "") {
