@@ -16,8 +16,10 @@ class Offline {
             for (String command : commands) {
                 if (command.equals("check")) KoLCharacter.setAscensions(802);
                 boolean drunk = command.startsWith("drunk:");
+                boolean locket = command.startsWith("locket:");
                 Preferences.setBoolean("simOverdrunk", drunk);
-                String run = drunk ? command.substring(6) : command;
+                Preferences.setBoolean("simLocket", locket);
+                String run = command.replaceFirst("^(drunk|locket):", "");
                 KoLmafia.forceContinue();
                 var script = new AshRuntime();
                 if (!script.validate(new File("scripts/test.ash"), null)) throw new Error("Invalid test script");
