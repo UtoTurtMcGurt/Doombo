@@ -29,6 +29,10 @@ try {
         '888448 fight fee 5 The_Spooky_Quarry Gem_Vein'
         '888449 fight fre 6 The_Sleaze_Quarry -'
         '1610170 fight mpa 3 The_Mid-Winter_Permafrost_Abattoir Pile_of_Cold_Gems'
+        '895128 fight zzz 2 The_Hot_Vault -'
+        '895129 dig - 0 Next_to_The_Hot_Vault -'
+        '895130 dig - 0 Next_to_The_Hot_Vault -'
+        '896462 dig - 0 Next_to_The_Hot_Vault -'
         '888544 fight icy 3 The_Chilly_Igloo Pile_of_Cold_Gems'
         '888644 fight hot 2 The_Hot_Igloo Pile_of_Hot_Gems'
         '888744 fight ice 3 The_Icy_Igloo Pile_of_Cold_Gems'
@@ -65,6 +69,8 @@ try {
         'mine run 800000 800000 1'='Unverified dig. Stopping'
         'mine run 2000000 1680000 5 cold'='1 confirmed digs, 1 picks bought, 800000 Meat charged'
         'mine run 2000000 6000000 6'='3 confirmed digs, 3 picks bought'
+        'mine cap 10'='Daily paid pick cap: 10'
+        'mine run 2000000 9000000 3 hot adjacent'='Cluster follow-up at 20,6 after rare at 20,5.'
         'gems survey all scan 4'='Survey complete. Outfit restored. No pickups. Adventures 579 -> 579'
         'gems preview all scan 4'='Best 100,0 requires 51'
         'gems run cold 1 reserve 579'='Already at adventure reserve'
@@ -89,6 +95,8 @@ try {
         $out=[string]$results[$key]
         if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
             ($key -match '^gems inspect' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
+            ($key -match 'adjacent' -and (!$out.Contains('Dig 2 at 20,6') -or !$out.Contains('Dig 3 at 21,5'))) -or
+            ($key -match '^mine run' -and $key -notmatch 'adjacent' -and $out.Contains('Cluster')) -or
             ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
             ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
             ($key -match 'each 1' -and (!$out.Contains('Hell ruby +90') -or !$out.Contains('Hell sapphire +60'))) -or

@@ -118,6 +118,7 @@ string sim_visit_url(string url,boolean post){
  if (post && url=="choice.php?pwd&whichchoice=1650&option=1"){
    if(contains_text(wall,"pos=6,0"))return "Unknown result pwd=neverprintthis";
    if(contains_text(wall,"pos=7,0"))return "That wall is already open.";
+   if(contains_text(wall,"pos=20,5")){shards+=1;picks+=10;return "dug. You find a stash of Crimbonium pickaxes!";}
    shards+=1;picks-=1;return "dug";
  }
  abort("Unexpected request "+url);

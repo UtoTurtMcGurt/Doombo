@@ -468,6 +468,7 @@ record mining_run {
     int digs;
     int start_turns;
     string leg;
+    boolean rare;    // last confirmed dig had a rare outcome
 };
 
 void mine_guard(mining_run run) {
@@ -624,14 +625,63 @@ boolean dig_wall(mining_run run, string xy, boolean [string] tried) {
     run.digs += 1;
     print("Dig " + run.digs + " at " + xy + ": +" + (item_amount(to_item(12463)) - shards) + " shards, " +
         item_amount(to_item(12415)) + " picks remaining.");
-    foreach it, n in get_inventory() if (n > before_dig[it] && it != to_item(12463))
-        print("Mining extra: " + it + " +" + (n - before_dig[it]), "green");
-    if (my_meat() > meat) print("Mining extra: +" + (my_meat() - meat) + " Meat", "green");
     int delta = item_amount(to_item(12415)) - picks;
+    // Rare: bonus picks, a big Helletite haul, or a named rare item.
+    run.rare = delta == 10 || delta == 110 || item_amount(to_item(12463)) - shards >= 66;
+    foreach it, n in get_inventory() if (n > before_dig[it] && it != to_item(12463)) {
+        print("Mining extra: " + it + " +" + (n - before_dig[it]), "green");
+        if (find(create_matcher("(?i)proclamation|grimoire|crown|scepter|jigsaw", to_string(it)))) run.rare = true;
+    }
+    if (my_meat() > meat) print("Mining extra: +" + (my_meat() - meat) + " Meat", "green");
+    if (run.rare) print("Rare outcome at " + xy + ".", "green");
     if (my_meat() < meat || (delta != -1 && delta != 10 && delta != 110)) abort("Unexpected dig cost or yield.");
     close_wall();
     mine_guard(run);
     return run.digs >= run.limit;
+}
+
+// Neighbours of a dug wall: orthogonal first, then diagonal.
+int [int] wall_neighbours(int id) {
+    int [int] out;
+    int x = id % 1333 - 666;
+    int y = id / 1333 - 666;
+    int [int] dx = {0:0, 1:0, 2:1, 3:-1, 4:1, 5:-1, 6:1, 7:-1};
+    int [int] dy = {0:1, 1:-1, 2:0, 3:0, 4:1, 5:1, 6:-1, 7:-1};
+    for k from 0 to 7 {
+        int nx = x + dx[k];
+        int ny = y + dy[k];
+        if (nx < -666 || nx > 666 || ny < -666 || ny > 666) continue;
+        out[count(out)] = (ny + 666) * 1333 + nx + 666;
+    }
+    return out;
+}
+
+// Opt-in: after a rare dig, try its unopened neighbours (and theirs, while rares continue).
+// Every follow-up is journaled in clusters.txt so outcomes can be compared later.
+boolean dig_cluster(mining_run run, int origin, boolean [int] walls, boolean [int] opened, boolean [string] tried) {
+    string file = prefix() + "clusters.txt";
+    string [int] log;
+    file_to_map(file, log);
+    int [int] queue;
+    int [int] source;
+    foreach k, n in wall_neighbours(origin) { queue[count(queue)] = n; source[n] = origin; }
+    int head = 0;
+    while (head < count(queue)) {
+        int id = queue[head];
+        head += 1;
+        string xy = map_xy(id);
+        if (!walls[id] || opened[id] || tried[xy]) continue;
+        print("Cluster follow-up at " + xy + " after rare at " + map_xy(source[id]) + ".");
+        int completed = run.digs;
+        run.rare = false;
+        boolean stop = dig_wall(run, xy, tried);
+        string result = run.digs > completed ? (run.rare ? "rare" : "common") : "stale";
+        log[count(log)] = today_to_string() + " origin=" + map_xy(source[id]) + " wall=" + xy + " " + result;
+        if (!map_to_file(log, file)) print("Could not save cluster log.", "orange");
+        if (stop) return true;
+        if (run.rare) foreach k, n in wall_neighbours(id) if (!(source contains n)) { queue[count(queue)] = n; source[n] = id; }
+    }
+    return false;
 }
 
 void mine_run(string command) {
@@ -641,9 +691,9 @@ void mine_run(string command) {
         print("Daily paid pick cap: " + daily_pick_cap() + ". No purchases or digs.");
         return;
     }
-    matcher args = create_matcher("^mine run ([0-9]{1,9}) ([0-9]{1,9}) ([1-9][0-9]{0,5})(?: (jelly|toast))?(?: (default|hot|cold|stench|spooky|sleaze))?$", command);
+    matcher args = create_matcher("^mine run ([0-9]{1,9}) ([0-9]{1,9}) ([1-9][0-9]{0,5})(?: (jelly|toast))?(?: (default|hot|cold|stench|spooky|sleaze))?(?: (adjacent))?$", command);
     if (!find(args)) {
-        print("doombo mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION] (whole numbers, no commas). Use 0 0 for owned picks only.");
+        print("doombo mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION] [adjacent] (whole numbers, no commas). Use 0 0 for owned picks only.");
         return;
     }
     mining_run run;
@@ -666,13 +716,21 @@ void mine_run(string command) {
     boolean [int] opened;
     file_to_map(prefix() + "opened.txt", opened);
     string region = group(args, 5);
+    boolean adjacent = group(args, 6) == "adjacent";
     int [string] biomes;
-    if (region != "") {
+    boolean [int] walls;
+    if (region != "" || adjacent) {
         for part from 0 to (to_int(meta[2]) - 1) / 5000 {
             clear(rooms);
             if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
-            foreach id, r in rooms if (r.state == "fight") biomes["Next to " + r.zone] = r.element_id;
+            foreach id, r in rooms {
+                if (r.state == "fight") biomes["Next to " + r.zone] = r.element_id;
+                if (adjacent && r.state == "dig") walls[id] = true;
+            }
         }
+    }
+    if (adjacent) print("Adjacent mode: after a rare outcome, dig the neighbouring saved walls first. Clustering is unconfirmed.");
+    if (region != "") {
         print("Targeting walls adjacent to " + region + " rooms. The revealed biome can differ.");
     }
     int stale = 0;
@@ -688,9 +746,11 @@ void mine_run(string command) {
                     return;
                 }
                 int completed = run.digs;
+                run.rare = false;
                 if (dig_wall(run, map_xy(id), tried)) return;
                 stale = run.digs == completed ? stale + 1 : 0;
                 if (stale >= 8) abort("Too many stale walls. Refresh the map.");
+                if (adjacent && run.rare && run.digs > completed && dig_cluster(run, id, walls, opened, tried)) return;
             }
         }
         print("No further saved walls. Refresh the map.");
@@ -1413,7 +1473,7 @@ void help_doombo() {
     print("Farm: farm veins|meat RESERVE MAX_VISITS [REGION]. Inspect other POIs first. Search by name with doombo NAME.");
     print("Bonanza: update, check, bonanza list. Only bonanza collects.");
     print("Sea adapter: sea [rotate|balance|REGION] [OUTPUT] turns=N. Bare sea is a preview.");
-    print("Mining: mine, mine cap 0-10, mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION]");
+    print("Mining: mine, mine cap 0-10, mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION] [adjacent]");
 }
 
 void burn_turns(string command, string [int] meta) {
