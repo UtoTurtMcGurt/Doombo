@@ -79,8 +79,8 @@ string sim_visit_url(string url,boolean post){
    return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[],"acchidden":[]}';
  if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;return "";}
  if(contains_text(url,"action=poi")&&!post){
-   if(contains_text(url,"pos=12,0") && my_ascensions()>801)return "You already experienced a bonanza today.";
-   if(contains_text(url,"pos=11,0")){
+   if(contains_text(url,"pos=11,0") && my_ascensions()>801)return "You already experienced a bonanza today.";
+   if(contains_text(url,"pos=12,0")){
      if(my_ascensions()>801)return "You already experienced a bonanza today.";
      return "You found a huge vein of gems! It's a real bonanza! Adventure Again: <input name=whichchoice value=1658><input name=option value=1>Take a Bunch (1 Adventure)";
    }

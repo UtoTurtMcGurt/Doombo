@@ -37,7 +37,10 @@ try {
         '888594 fight icy 3 The_Collected_Igloo Pile_of_Cold_Gems'
         '888595 fight fre 3 The_Cold_Quarry Gem_Vein'
     )
-    888450..888459 | ForEach-Object { $rows += "$_ dig - 0 Next_to_The_Cold_Quarry -" }
+    # Bonanza veins from the mocked feed: 12,0 is a far(ther) diamond room, 11,0 a nearer hot room.
+    $rows += '888456 fight dvq 1 The_Default_Vault -'
+    $rows += '888455 fight hrq 2 The_Hot_Quarry -'
+    888450..888459 | Where-Object { $_ -notin 888455,888456 } | ForEach-Object { $rows += "$_ dig - 0 Next_to_The_Cold_Quarry -" }
     $rows.Replace(' ',"`t").Replace('_',' ') | Set-Content "${prefix}_b_0.txt" -Encoding ascii
     "0`tb,1,$($rows.Count),fixture" | Set-Content "${prefix}_current.txt" -Encoding ascii
     "-1`t100" | Set-Content "${prefix}_veins.txt" -Encoding ascii
@@ -88,6 +91,7 @@ try {
     foreach ($key in $commands) {
         $out=[string]$results[$key]
         if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
+            ($key -eq 'update' -and ($out.IndexOf('NEW 12,0  batch 101  diamond') -lt 0 -or $out.IndexOf('NEW 12,0') -gt $out.IndexOf('NEW 11,0  batch 101  hot'))) -or
             ($key -match '^gems inspect' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
             ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
             ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
