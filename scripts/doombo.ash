@@ -64,6 +64,35 @@ void seed_veins(int [int] feed) {
     if (seen != total) abort("Snapshot size mismatch.");
 }
 
+// Region (element_id) of each wanted room in the saved snapshot. Missing rooms stay absent.
+int [int] snapshot_regions(boolean [int] wanted) {
+    int [int] found;
+    string [int] manifest;
+    if (count(wanted) == 0 || !file_to_map(prefix() + "current.txt", manifest) || manifest[0] == "") return found;
+    string [int] meta = split_string(manifest[0], ",");
+    if (count(meta) != 4) return found;
+    room [int] rooms;
+    for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) return found;
+        foreach id in wanted
+            if ((rooms contains id) && rooms[id].state == "fight" && rooms[id].element_id > 0) found[id] = rooms[id].element_id;
+    }
+    return found;
+}
+
+// Within a batch: diamond (Default region) first, unknown region next, elemental last.
+int vein_region_rank(int [int] region, int id) {
+    if (!(region contains id)) return 1;
+    return region[id] == 1 ? 0 : 2;
+}
+
+int vein_distance_squared(int id) {
+    int x = id % 1333 - 666;
+    int y = id / 1333 - 666;
+    return x * x + y * y;
+}
+
 void filter_ids(string json, string field, boolean [int] excluded) {
     matcher m = create_matcher('"' + field + '" *: *\\[([0-9, ]*)\\]', json);
     if (!find(m)) abort("Missing or invalid " + field + " list. Cursor unchanged.");
@@ -257,12 +286,23 @@ void update_veins(boolean inspect, boolean collect) {
         }
         hits[count(hits)] = id;
     }
+    // Fresh veins are bigger, so newest batch stays the primary key. Within a
+    // batch prefer diamonds, then distance. The feed row has no element, so
+    // the region comes from the saved snapshot when the room is in it.
+    boolean [int] wanted;
+    foreach rank, id in hits wanted[id] = true;
+    int [int] region = snapshot_regions(wanted);
+    string [int] vein_gem = {2:"hot", 3:"cold", 4:"stench", 5:"spooky", 6:"sleaze"};
     sort hits by -feed[-2 - value];
+    sort hits by -vein_distance_squared(value);
+    sort hits by vein_region_rank(region, value);
     sort hits by -feed[value];
     print((count(fresh) - hidden) + " new candidates, " + hidden + " new spent/hidden. " + count(hits) + " tracked candidates. Gem counts unknown.");
     foreach rank, id in hits {
         if (rank >= 20 && !fresh[id]) continue;
-        print((fresh[id] ? "NEW " : "Seen ") + (id % 1333 - 666) + "," + (id / 1333 - 666) + "  batch " + feed[id]);
+        print((fresh[id] ? "NEW " : "Seen ") + (id % 1333 - 666) + "," + (id / 1333 - 666) + "  batch " + feed[id] +
+            "  " + ((region contains id) ? (region[id] == 1 ? "diamond" : vein_gem[region[id]]) : "region unknown") +
+            "  distance " + round(vein_distance_squared(id) ** 0.5));
     }
     if (more) print("More pages remain. Repeat the command to continue.", "orange");
     else if (inspect) check_eligibility(hits, collect);
