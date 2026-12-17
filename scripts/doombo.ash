@@ -64,6 +64,35 @@ void seed_veins(int [int] feed) {
     if (seen != total) abort("Snapshot size mismatch.");
 }
 
+// Region (element_id) of each wanted room in the saved snapshot. Missing rooms stay absent.
+int [int] snapshot_regions(boolean [int] wanted) {
+    int [int] found;
+    string [int] manifest;
+    if (count(wanted) == 0 || !file_to_map(prefix() + "current.txt", manifest) || manifest[0] == "") return found;
+    string [int] meta = split_string(manifest[0], ",");
+    if (count(meta) != 4) return found;
+    room [int] rooms;
+    for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) return found;
+        foreach id in wanted
+            if ((rooms contains id) && rooms[id].state == "fight" && rooms[id].element_id > 0) found[id] = rooms[id].element_id;
+    }
+    return found;
+}
+
+// Within a batch: diamond (Default region) first, unknown region next, elemental last.
+int vein_region_rank(int [int] region, int id) {
+    if (!(region contains id)) return 1;
+    return region[id] == 1 ? 0 : 2;
+}
+
+int vein_distance_squared(int id) {
+    int x = id % 1333 - 666;
+    int y = id / 1333 - 666;
+    return x * x + y * y;
+}
+
 void filter_ids(string json, string field, boolean [int] excluded) {
     matcher m = create_matcher('"' + field + '" *: *\\[([0-9, ]*)\\]', json);
     if (!find(m)) abort("Missing or invalid " + field + " list. Cursor unchanged.");
@@ -257,12 +286,23 @@ void update_veins(boolean inspect, boolean collect) {
         }
         hits[count(hits)] = id;
     }
+    // Fresh veins are bigger, so newest batch stays the primary key. Within a
+    // batch prefer diamonds, then distance. The feed row has no element, so
+    // the region comes from the saved snapshot when the room is in it.
+    boolean [int] wanted;
+    foreach rank, id in hits wanted[id] = true;
+    int [int] region = snapshot_regions(wanted);
+    string [int] vein_gem = {2:"hot", 3:"cold", 4:"stench", 5:"spooky", 6:"sleaze"};
     sort hits by -feed[-2 - value];
+    sort hits by -vein_distance_squared(value);
+    sort hits by vein_region_rank(region, value);
     sort hits by -feed[value];
     print((count(fresh) - hidden) + " new candidates, " + hidden + " new spent/hidden. " + count(hits) + " tracked candidates. Gem counts unknown.");
     foreach rank, id in hits {
         if (rank >= 20 && !fresh[id]) continue;
-        print((fresh[id] ? "NEW " : "Seen ") + (id % 1333 - 666) + "," + (id / 1333 - 666) + "  batch " + feed[id]);
+        print((fresh[id] ? "NEW " : "Seen ") + (id % 1333 - 666) + "," + (id / 1333 - 666) + "  batch " + feed[id] +
+            "  " + ((region contains id) ? (region[id] == 1 ? "diamond" : vein_gem[region[id]]) : "region unknown") +
+            "  distance " + round(vein_distance_squared(id) ** 0.5));
     }
     if (more) print("More pages remain. Repeat the command to continue.", "orange");
     else if (inspect) check_eligibility(hits, collect);
@@ -796,6 +836,43 @@ void pile_hint(int id, string el, string html) {
     }
 }
 
+// Manual pickups from recent session logs. Records the gem count from the receipt.
+void pile_history(string [int] journal) {
+    foreach i, lines in session_logs(1) {
+        matcher events = create_matcher("(?m)^crimbo26[.]php[?]action=poi&pos=(-?[0-9]+),(-?[0-9]+)|^Took choice 1652/1:|^Took choice (?!1652/1:)|^crimbo26[.]php[?]action=leave|^You acquire Hell [a-z]+ [(]([0-9]+)[)]",lines);
+        int id = -1;
+        int got = -1;
+        while (find(events)) {
+            string line = group(events,0);
+            if (contains_text(line,"action=poi")) {
+                id = (666+to_int(group(events,2)))*1333 + 666+to_int(group(events,1));
+                got = -1;
+                continue;
+            }
+            if (starts_with(line,"You acquire")) {
+                if (got >= 0 && ends_with(journal[got]," session")) journal[got] += " " + group(events,3);
+                got = -1;
+                continue;
+            }
+            got = -1;
+            if (id >= 0 && contains_text(line,"1652/1:") && (!(journal contains id) || ends_with(journal[id]," session"))) {
+                journal[id] = today_to_string() + " session";
+                got = id;
+            }
+            id = -1;
+        }
+    }
+}
+
+// Journal entries: "DATE EL REQ GEMS" (scripted), "DATE session [GEMS]" (manual), "pending LEG".
+string pile_receipt(string entry) {
+    string [int] f = split_string(entry," ");
+    if (f[0] == "pending") return "pickup started but unconfirmed";
+    string day = count(f) > 0 && length(f[0]) == 8 ? substring(f[0],0,4)+"-"+substring(f[0],4,6)+"-"+substring(f[0],6,8) : f[0];
+    string gems = f[1] == "session" ? (count(f) > 2 ? f[2] : "") : (count(f) > 3 ? f[3] : "");
+    return "collected " + day + (gems != "" ? ", +" + gems + " gems" : "");
+}
+
 void scout(string command, string [int] meta) {
     matcher pos = create_matcher("^(gems inspect|inspect) (-?[0-9]{1,3}), *(-?[0-9]{1,3})$", command);
     if (!find(pos)) abort("Usage: doombo inspect 573,541");
@@ -809,7 +886,14 @@ void scout(string command, string [int] meta) {
         if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
         if (!(rooms contains id)) continue;
         room r = rooms[id];
-        if (r.state != "fight" || r.poi == "-") abort("No saved point of interest at this location.");
+        if (r.state != "fight" || r.poi == "-") {
+            string [int] journal;
+            file_to_map(prefix()+"piles.txt",journal);
+            pile_history(journal);
+            if (journal contains id) print(map_xy(id) + " " + r.zone + ": pile " + pile_receipt(journal[id]) + ". Nothing to inspect.");
+            else print(map_xy(id) + ": no point of interest in the saved map. Reimport the map if one has appeared.");
+            return;
+        }
         if (group(pos,1) == "gems inspect" && !starts_with(r.poi, "Pile of ")) abort("No saved gem pile here.");
         if (handling_choice() || current_round() != 0 || in_multi_fight() || choice_follows_fight()) abort("Finish the current encounter first.");
         print(map_xy(id) + " " + r.zone + " - " + r.poi);
@@ -955,22 +1039,6 @@ int pile_gate(string page, int el) {
 }
 
 // Include manual pickups and pre-journal experiments, but never count a GET alone.
-void pile_history(string [int] journal) {
-    foreach i, lines in session_logs(1) {
-        matcher events = create_matcher("(?m)^crimbo26[.]php[?]action=poi&pos=(-?[0-9]+),(-?[0-9]+)|^Took choice 1652/1:|^Took choice (?!1652/1:)|^crimbo26[.]php[?]action=leave",lines);
-        int id = -1;
-        while (find(events)) {
-            if (contains_text(group(events,0),"action=poi")) {
-                id = (666+to_int(group(events,2)))*1333 + 666+to_int(group(events,1));
-                continue;
-            }
-            if (id >= 0 && contains_text(group(events,0),"1652/1:") && !(journal contains id))
-                journal[id] = today_to_string() + " session";
-            id = -1;
-        }
-    }
-}
-
 int pile_score(pile_target p) {
     // A hidden requirement cannot exceed resistance at the lowest successful inspection.
     if (p.req > 0) return p.req * 2;

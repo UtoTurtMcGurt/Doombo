@@ -71,7 +71,8 @@ boolean [monster] sim_get_locket_monsters(){
 string [int] sim_session_logs(int days){
  string [int] log;
  log[0]="crimbo26.php?action=digchoice&pos=227,-40\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n"+
-    "crimbo26.php?action=digchoice&pos=339,-641&page=1\nPreference lastEncounter changed\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n";
+    "crimbo26.php?action=digchoice&pos=339,-641&page=1\nPreference lastEncounter changed\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n"+
+    "crimbo26.php?action=poi&pos=573,538&page=1\nEncounter: A Pile of Cold Gems\nTook choice 1652/1: Pick them Up (1)\nchoice.php?pwd&whichchoice=1652&option=1\nYou acquire Hell sapphire (102)\n";
  return log;
 }
 string sim_visit_url(string url,boolean post){
@@ -89,8 +90,8 @@ string sim_visit_url(string url,boolean post){
    return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[],"acchidden":[]}';
  if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;last_adv=url;return worn==to_item(10893) ? "You win the fight. As the fight ends, a photo of your foe appears inside it." : "";}
  if(contains_text(url,"action=poi")&&!post){
-   if(contains_text(url,"pos=12,0") && my_ascensions()>801)return "You already experienced a bonanza today.";
-   if(contains_text(url,"pos=11,0")){
+   if(contains_text(url,"pos=11,0") && my_ascensions()>801)return "You already experienced a bonanza today.";
+   if(contains_text(url,"pos=12,0")){
      if(my_ascensions()>801)return "You already experienced a bonanza today.";
      return "You found a huge vein of gems! It's a real bonanza! Adventure Again: <input name=whichchoice value=1658><input name=option value=1>Take a Bunch (1 Adventure)";
    }
