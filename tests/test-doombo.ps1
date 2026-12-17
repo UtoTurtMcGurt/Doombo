@@ -1,0 +1,97 @@
+param([Parameter(Mandatory=$true)][string]$Jar)
+$ErrorActionPreference = 'Stop'
+$jarPath = (Resolve-Path $Jar).Path
+$source = Join-Path $PSScriptRoot '../scripts/doombo.ash'
+$work = Join-Path ([IO.Path]::GetTempPath()) ("doombo-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $work | Out-Null
+Push-Location $work
+try {
+    New-Item -ItemType Directory -Path scripts,data,sessions | Out-Null
+    Copy-Item $source scripts/doombo.ash
+    Copy-Item "$PSScriptRoot/doombo/Offline.java" .
+    $script = Get-Content $source -Raw
+    foreach ($fn in 'visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory') {
+        $script = $script -replace ("\b"+$fn+"\("),("sim_"+$fn+"(")
+    }
+    $script=$script.Replace('get_property("_lastCombatWon").to_boolean()', 'true').Replace('session_logs(', 'sim_session_logs(')
+    $script=$script.Replace('handling_choice()', 'sim_handling_choice()').Replace('last_choice()', 'sim_last_choice()')
+    $script=$script -replace '(?s)int pile_res\(int el\).*?(?=// Only these five Doombo)', ''
+    $script=$script -replace '(?s)void lower_pile_res\(string mode\).*?(?=void run_piles)', ''
+    $shim=Get-Content "$PSScriptRoot/doombo/mock.inc" -Raw
+    $script.Replace('string prefix()', $shim + "`nstring prefix()") | Set-Content scripts/test.ash -Encoding ascii
+    $prefix='data/doombo26_freedumb'
+    $rows=@(
+        '34330 dig - 0 Next_to_The_Cold_Quarry -'
+        '34331 dig - 0 Next_to_The_Cold_Quarry -'
+        '888445 fight fre 3 The_Cold_Quarry Gem_Vein'
+        '888446 fight fer 1 The_First_Restaurant Meat_Mound'
+        '888447 fight fer 3 The_Cold_Quarry -'
+        '888448 fight fee 5 The_Spooky_Quarry Gem_Vein'
+        '888449 fight fre 6 The_Sleaze_Quarry -'
+        '1610170 fight mpa 3 The_Mid-Winter_Permafrost_Abattoir Pile_of_Cold_Gems'
+        '888544 fight icy 3 The_Chilly_Igloo Pile_of_Cold_Gems'
+        '888644 fight hot 2 The_Hot_Igloo Pile_of_Hot_Gems'
+        '888744 fight ice 3 The_Icy_Igloo Pile_of_Cold_Gems'
+        '888844 fight bad 5 The_Wrong_Igloo Pile_of_Spooky_Gems'
+        '888944 fight gas 4 The_Stinky_Igloo Pile_of_Stench_Gems'
+    )
+    888450..888459 | ForEach-Object { $rows += "$_ dig - 0 Next_to_The_Cold_Quarry -" }
+    $rows.Replace(' ',"`t").Replace('_',' ') | Set-Content "${prefix}_b_0.txt" -Encoding ascii
+    "0`tb,1,$($rows.Count),fixture" | Set-Content "${prefix}_current.txt" -Encoding ascii
+    "-1`t100" | Set-Content "${prefix}_veins.txt" -Encoding ascii
+    $tests=[ordered]@{
+        'update'='2 new candidates'
+        'bonanza'='Collected 1,000 Hell emerald'
+        'status'='Already claimed this ascension'
+        'check'='BLOCKED - the daily bonanza limit is active'
+        'gems inspect 573,541'='No choice submitted. Adventures 579 -> 579'
+        'burn 578 rotate 4 all'='seal tooth +1'
+        'burn 50 cold 2 doombo zone quarry'='infernal chisel +2'
+        'burn 50 balance 1 gems'='gems totals: Hell sapphire +2'
+        'burn 50 goals 2 quiet'='Burn: 2 confirmed fights'
+        'burn 579 cold 1'='Already at reserve'
+        'sea rotate doombo turns=2'='Burn: 2 confirmed fights. Adventures 579 -> 577'
+        'sea turns=0'='Saved fixture'
+        'farm veins 50 1 cold'='1 confirmed visits, +5 gems'
+        'farm veins 50 1 spooky'='0 confirmed visits, +0 gems'
+        'farm meat 50 1'='1 confirmed visits, +1000 Meat'
+        'mine run 799999 2000000 2'='0 confirmed digs, 0 picks bought'
+        'mine run 800000 800000 1'='Unverified dig. Stopping'
+        'mine run 2000000 1680000 5 cold'='1 confirmed digs, 1 picks bought, 800000 Meat charged'
+        'mine run 2000000 6000000 6'='3 confirmed digs, 3 picks bought'
+        'gems survey all scan 4'='Survey complete. Outfit restored. No pickups. Adventures 579 -> 579'
+        'gems preview all scan 4'='Best 100,0 requires 51'
+        'gems run cold 1 reserve 579'='Already at adventure reserve'
+        'gems run all 5 min 103'='No targets'
+        'gems run cold 1'='100,0 +102 Hell sapphire'
+        'gems run all 3 each 1'='Piles: 2 confirmed'
+        'gems run cold 2'='No targets'
+        'gems run stench 1'='No targets'
+        'gems preview stench potions'='Best 500,0 requires 51'
+        'gems run stench 1 potions'='Hell emerald +102'
+    }
+    $commands = @($tests.Keys)
+    $lines = java -cp $jarPath Offline.java @commands
+    if ($LASTEXITCODE -ne 0) { throw "KoLmafia validation failed. $lines" }
+    $results=@{}
+    foreach($line in $lines) {
+        if ($line.StartsWith('TEST ')) { $key=$line.Substring(5) }
+        elseif ($key) { $results[$key]+="$line`n" }
+    }
+    foreach ($key in $commands) {
+        $out=[string]$results[$key]
+        if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
+            ($key -match '^gems inspect' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
+            ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
+            ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
+            ($key -match 'each 1' -and (!$out.Contains('Hell ruby +90') -or !$out.Contains('Hell sapphire +60'))) -or
+            ($key -match '1680000' -and (!$out.Contains('already open') -or !$out.Contains('Dig 1 at 8,0'))) -or
+            ($key -match ' doombo| gems$' -and $out.Contains('seal tooth')) -or
+            ($key -match ' gems$' -and $out.Contains('infernal chisel'))) { throw "$key failed. $out" }
+        Write-Output "PASS $key"
+    }
+} finally {
+    Pop-Location
+    # The isolated data and test scripts are left under the OS temp folder.
+    Write-Output "Fixtures in $work"
+}

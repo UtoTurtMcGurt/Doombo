@@ -1,0 +1,1626 @@
+script "doombo";
+
+string prefix() {
+    return "doombo26_" + to_lower_case(my_name()) + "_";
+}
+
+// Return true only for an unresolved same-day ascension.
+boolean claim_status() {
+    string [string] claims;
+    file_to_map(prefix() + "claims.txt", claims);
+    string day = today_to_string();
+    foreach key, details in claims
+        print("Recorded claim " + key + " (ascension) " + details);
+    string current = day + "/" + my_ascensions();
+    if (claims contains current) {
+        print("Already claimed this ascension today. Skip collection.", "blue");
+        return false;
+    }
+    string [string] results;
+    file_to_map(prefix() + "eligibility.txt", results);
+    if (results contains ("pending/" + day)) {
+        print("Unverified bonanza submission " + results["pending/" + day] + ". Check the session log before retrying.", "red");
+        return false;
+    }
+    if (results contains current) {
+        print("Bonanza check " + current + "  " + results[current], "blue");
+        return false;
+    }
+    foreach key in claims {
+        if (starts_with(key, day + "/") && to_int(substring(key, length(day) + 1)) < my_ascensions()) {
+            print("Claimed before ascension today. Eligibility pending (doombo update).", "orange");
+            return true;
+        }
+    }
+    print("No local claim recorded today. Server eligibility unknown.");
+    return false;
+}
+
+record room {
+    string state;
+    string code;
+    int element_id;
+    string zone;
+    string poi;
+};
+
+// Bonanza feed only. Do not rewrite the full Accessible Mode snapshot.
+// -1 holds the server cursor. Room IDs hold 0 for baseline or the first
+// update sequence in which we saw the vein. Keep old IDs to deduplicate.
+void seed_veins(int [int] feed) {
+    string [int] manifest;
+    if (!file_to_map(prefix() + "current.txt", manifest) || manifest[0] == "") return;
+    string [int] meta = split_string(manifest[0], ",");
+    if (count(meta) != 4) abort("Invalid snapshot index.");
+    room [int] rooms;
+    int total = to_int(meta[2]);
+    int seen = 0;
+    for part from 0 to (total - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Missing snapshot part.");
+        seen += count(rooms);
+        foreach id, r in rooms if (r.poi == "Giant Vein of Gems") feed[id] = 0;
+    }
+    if (seen != total) abort("Snapshot size mismatch.");
+}
+
+void filter_ids(string json, string field, boolean [int] excluded) {
+    matcher m = create_matcher('"' + field + '" *: *\\[([0-9, ]*)\\]', json);
+    if (!find(m)) abort("Missing or invalid " + field + " list. Cursor unchanged.");
+    matcher ids = create_matcher("[0-9]+", group(m, 1));
+    while (find(ids)) excluded[to_int(group(ids, 0))] = true;
+}
+
+string vein_result(string html) {
+    string plain = to_lower_case(replace_all(create_matcher("(?is)<script.*?</script>|<style.*?</style>|<[^>]*>", html), " "));
+    plain = replace_all(create_matcher("\\s+", plain), " ");
+    // The game still renders the collection button when blocked.
+    if (contains_text(plain, "you already experienced a bonanza today"))
+        return "BLOCKED - the daily bonanza limit is active.";
+    if (!contains_text(plain, "you found a huge vein of gems! it's a real bonanza! adventure again:") ||
+        !find(create_matcher("(?i)name=['\"]?whichchoice['\"]?\\s+value=['\"]?1658\\b", html)) ||
+        !find(create_matcher("(?i)name=['\"]?option['\"]?\\s+value=['\"]?1\\b", html)) ||
+        !contains_text(html, "Take a Bunch (1 Adventure)") ||
+        contains_text(to_lower_case(html), "disabled") ||
+        contains_text(plain, "already") || contains_text(plain, "depleted") ||
+        contains_text(plain, "exhausted") || contains_text(plain, "nothing left"))
+        return "";
+    return "OFFER SHOWN - no daily warning seen. Reset unconfirmed until collection.";
+}
+
+boolean can_collect() {
+    string day = today_to_string();
+    string key = day + "/" + my_ascensions();
+    string [string] claims;
+    string [string] results;
+    file_to_map(prefix() + "claims.txt", claims);
+    file_to_map(prefix() + "eligibility.txt", results);
+    if (my_adventures() < 1) {
+        print("Bonanza collection needs one adventure.", "orange");
+        return false;
+    }
+    return !(claims contains key) && !(results contains ("pending/" + day))
+        && !starts_with(results[key], "BLOCKED");
+}
+
+void collect_vein(string current, string xy) {
+    if (!can_collect() || current != today_to_string() + "/" + my_ascensions() ||
+        current_round() != 0 || (handling_choice() && last_choice() != 1658))
+        abort("State changed. Bonanza submission cancelled.");
+    string filename = prefix() + "eligibility.txt";
+    string [string] results;
+    file_to_map(filename, results);
+    // Keep a day-wide interlock if the request is interrupted or ambiguous.
+    string pending = "pending/" + today_to_string();
+    results[pending] = current + " at " + xy;
+    if (!map_to_file(results, filename)) abort("Cannot journal bonanza request.");
+    string response = visit_url("choice.php?whichchoice=1658&option=1&pwd", true);
+    string text = replace_all(create_matcher("(?is)<script.*?</script>|<style.*?</style>|<[^>]*>", response), " ");
+    text = replace_all(create_matcher("\\s+", text), " ");
+    matcher take = create_matcher("You take ([0-9,]+) gems", text);
+    matcher reward = create_matcher("You acquire ([0-9,]+) (Hell (?:diamonds?|ruby|rubies|sapphires?|emeralds?|hematites?|amethysts?))\\b", text);
+    if (!find(take) || !find(reward) || group(take, 1) != group(reward, 1) || to_int(group(take, 1)) <= 0) {
+        if (starts_with(vein_result(response), "BLOCKED")) {
+            results[current] = "BLOCKED - daily limit at " + xy;
+            remove results[pending];
+            if (!map_to_file(results, filename)) abort("Cannot save daily restriction.");
+            print(results[current], "orange");
+            return;
+        }
+        abort("Unverified result at " + xy + ". No retry today. Check the session log.");
+    }
+    string [string] claims;
+    string ledger = prefix() + "claims.txt";
+    file_to_map(ledger, claims);
+    string gem = group(reward, 2);
+    gem = gem == "Hell rubies" ? "Hell ruby" : replace_all(create_matcher("s$", gem), "");
+    claims[current] = group(take, 1) + " " + gem + " at " + xy;
+    if (!map_to_file(claims, ledger)) abort("Bonanza acquired but claim save failed. Check session log.");
+    remove results[pending];
+    remove results[current];
+    if (!map_to_file(results, filename)) print("Claim saved, but journal cleanup failed.", "orange");
+    print("Collected " + claims[current] + " (" + current + ")", "green");
+}
+
+void check_eligibility(int [int] hits, boolean collect) {
+    if (handling_choice() || current_round() != 0 || to_int(get_property("choiceAdventure1658")) != 0) {
+        print("Skipping bonanza check during combat, a choice, or configured choice 1658 automation.", "orange");
+        return;
+    }
+    string current = today_to_string() + "/" + my_ascensions();
+    string filename = prefix() + "eligibility.txt";
+    string [string] results;
+    file_to_map(filename, results);
+    int checked = 0;
+    foreach rank, id in hits {
+        string attempt = current + "/" + id;
+        if (results contains attempt) continue;
+        if (checked >= 5) {
+            print("Checked five candidates. Run doombo bonanza again to continue.", "orange");
+            return;
+        }
+        checked += 1;
+        string xy = (id % 1333 - 666) + "," + (id / 1333 - 666);
+        int turns = my_adventures();
+        string html = visit_url("crimbo26.php?action=poi&pos=" + xy + "&page=1", false);
+        string outcome = vein_result(html);
+        if (turns != my_adventures() || current != (today_to_string() + "/" + my_ascensions()))
+            abort("Adventure count, day or ascension changed during inspection. Result discarded.");
+        if (collect && starts_with(outcome, "OFFER SHOWN")) {
+            collect_vein(current, xy);
+            return;
+        }
+        if (handling_choice() && last_choice() == 1658)
+            visit_url("crimbo26.php?action=leave", false);
+        if (outcome != "") results[current] = outcome + " At " + xy;
+        else if (contains_text(html, "A Giant Vein of Gems")) results[attempt] = "Inconclusive at " + xy;
+        print("Bonanza check at " + xy + "  " + (outcome == "" ? "Inconclusive." : outcome));
+        if (!map_to_file(results, filename)) abort("Could not save bonanza check.");
+        if (collect && outcome == "" && (results contains attempt) && !handling_choice() && current_round() == 0) continue;
+        return;
+    }
+    print("No untested visible vein. Run doombo update again after more discoveries.");
+}
+
+void update_veins(boolean inspect, boolean collect) {
+    string filename = prefix() + "veins.txt";
+    int [int] feed;
+    file_to_map(filename, feed);
+    if (!(feed contains -1)) {
+        seed_veins(feed);
+        string html = visit_url("crimbo26.php", false);
+        matcher live = create_matcher('var LIVE = [^;]*?"since":([0-9]+)', html);
+        if (!find(live)) abort("No Labyrinth cursor. Check access to the map.");
+        feed[-1] = to_int(group(live, 1));
+        print("Starting with the current map feed. Earlier discoveries are not replayed.");
+    }
+    // A claimed vein may be absent from the accessible snapshot.
+    string [string] claims;
+    file_to_map(prefix() + "claims.txt", claims);
+    foreach key, details in claims {
+        matcher coords = create_matcher(" at (-?[0-9]+),(-?[0-9]+)$", details);
+        if (find(coords)) {
+            int claimed = (to_int(group(coords, 2)) + 666) * 1333 + to_int(group(coords, 1)) + 666;
+            feed[claimed] = 0;
+        }
+    }
+    boolean [int] opened;
+    file_to_map(prefix() + "opened.txt", opened);
+    int before = feed[-1];
+    int since = max(0, before - 50);
+    boolean [int] excluded;
+    boolean [int] fresh;
+    boolean more = true;
+    int pages = 0;
+    while (more && pages < 10) {
+        string json = visit_url("crimbo26.php?action=updates&since=" + since, false);
+        pages += 1;
+        matcher header = create_matcher('^ *[{]"seq":([0-9]+),"rooms":', json);
+        matcher tail = create_matcher(',"more":(true|false)[,}]', json);
+        if (!find(header) || !find(tail) || !find(create_matcher("[}]\\s*$", json)))
+            abort("Unexpected updates response. Cursor unchanged.");
+        int seq = to_int(group(header, 1));
+        more = group(tail, 1) == "true";
+        if (seq < feed[-1] || (more && seq <= since)) abort("Unexpected feed sequence. Cursor unchanged.");
+        clear(excluded);
+        filter_ids(json, "spent", excluded);
+        filter_ids(json, "acchidden", excluded);
+        string batch = substring(json, end(header), start(tail));
+        if (!starts_with(batch, "[") || !ends_with(batch, "]")) abort("Invalid room list. Cursor unchanged.");
+        matcher revealed = create_matcher('\\[([0-9]+),[0-9]+,[0-9]+,[0-9]+,', batch);
+        while (find(revealed)) opened[to_int(group(revealed,1))] = true;
+        matcher veins = create_matcher('\\[([0-9]+),[0-9]+,[0-9]+,13,', batch);
+        int ordinal = 0;
+        while (find(veins)) {
+            ordinal += 1;
+            int id = to_int(group(veins, 1));
+            if (id >= 1333 * 1333) abort("Invalid room ID. Cursor unchanged.");
+            if (feed contains id) continue;
+            feed[id] = seq;
+            // Negative keys below -1 store the order within the response.
+            feed[-2 - id] = ordinal;
+            fresh[id] = true;
+        }
+        feed[-1] = seq;
+        since = seq;
+    }
+    if (!map_to_file(opened, prefix() + "opened.txt")) abort("Cannot save opened rooms.");
+    if (!map_to_file(feed, filename)) abort("Unable to save bonanza feed.");
+    print("Bonanza feed " + before + " to " + feed[-1] + " in " + pages + " update request(s).");
+    int [int] hits;
+    int hidden = 0;
+    foreach id, first in feed {
+        if (id < 0 || first == 0) continue;
+        if (excluded[id]) {
+            if (fresh[id]) hidden += 1;
+            continue;
+        }
+        hits[count(hits)] = id;
+    }
+    sort hits by -feed[-2 - value];
+    sort hits by -feed[value];
+    print((count(fresh) - hidden) + " new candidates, " + hidden + " new spent/hidden. " + count(hits) + " tracked candidates. Gem counts unknown.");
+    foreach rank, id in hits {
+        if (rank >= 20 && !fresh[id]) continue;
+        print((fresh[id] ? "NEW " : "Seen ") + (id % 1333 - 666) + "," + (id / 1333 - 666) + "  batch " + feed[id]);
+    }
+    if (more) print("More pages remain. Repeat the command to continue.", "orange");
+    else if (inspect) check_eligibility(hits, collect);
+}
+
+int bold_count(string code) {
+    if (length(code) != 3) return 0;
+    string initials = substring(to_lower_case(my_name()), 0, min(3, length(my_name())));
+    int matches = 0;
+    for i from 0 to 2
+        if (contains_text(initials, substring(code, i, i + 1))) matches += 1;
+    return matches;
+}
+
+boolean all_bold(string code) {
+    return bold_count(code) == 3;
+}
+
+void rare_inventory() {
+    print("Inventory: " + item_amount(to_item(12415)) + " Crimbonium pickaxes.");
+    int [int] books = {0:12425, 1:12430, 2:12435, 3:12440, 4:12445, 5:12450, 6:12507};
+    foreach i, book in books {
+        item tome = to_item(book);
+        skill ability = to_skill(i == 6 ? 255 : 256 + i);
+        string stock = tome == $item[none] ? "Grimoire of " + replace_string(to_string(ability), " Enthusiast", "") + ": item unknown to Mafia." :
+            tome + ": " + item_amount(tome) + " in inventory.";
+        print(stock + " " + ability + (have_skill(ability) ? " learned." : " unavailable."));
+    }
+    for i from 12501 to 12508 if (i != 12507 && to_item(i) != $item[none] && item_amount(to_item(i)) > 0)
+        print("Also holding " + to_item(i) + " x" + item_amount(to_item(i)));
+    print("Mine for Wrath. All-bold rooms below favor combat gems. A pickaxe bonus is unproven.");
+}
+
+// Only mine run spends resources. No mining mode visits the Chrysalis.
+// Keep Helletite through ascension so contributions count on the later leg.
+string mine_text(string html) {
+    string plain = replace_all(create_matcher("(?is)<script.*?</script>|<style.*?</style>|<[^>]*>", html), " ");
+    return replace_all(create_matcher("\\s+", replace_string(plain, "&nbsp;", " ")), " ");
+}
+
+int pick_quote() {
+    string shop = visit_url("shop.php?whichshop=unclep", false);
+    matcher rows = create_matcher("(?is)<tr\\b[^>]*>(?:(?!<tr\\b).)*?Crimbonium pickaxe.*?</tr>", shop);
+    if (!find(rows)) return 0;
+    string row = group(rows, 0);
+    if (find(rows) || !find(create_matcher("\\b1761\\b", row))) return 0;
+    matcher cost = create_matcher("([0-9][0-9,]{4,})", mine_text(row));
+    if (!find(cost)) return 0;
+    int price = to_int(group(cost, 1));
+    if (price <= 0 || find(cost)) return 0;
+    return price;
+}
+
+void mine_quote() {
+    int skill_cut = have_skill(to_skill(6035)) ? 5 : 0;
+    int pants_cut = 0;
+    int potential = 0;
+    print("Five Finger Discount: " + skill_cut + "%. Equipped pants: " + equipped_item($slot[pants]));
+    foreach gear in $items[Travoltan trousers, designer sweatpants, replica designer sweatpants] {
+        boolean worn = equipped_item($slot[pants]) == gear;
+        if (worn) pants_cut = 5;
+        boolean ready = worn || (item_amount(gear) > 0 && can_equip(gear));
+        if (ready) potential = 5;
+        print(gear + ": " + (worn ? "equipped" : ready ? "wearable in inventory" :
+            "inventory " + item_amount(gear) + ", closet " + closet_amount(gear) + ", storage " + storage_amount(gear)));
+    }
+    int coupons = item_amount($item[post-holiday sale coupon]);
+    int black = have_effect($effect[Black Day]) > 0 ? 10 : 0;
+    int active = skill_cut + pants_cut + black;
+    int best = skill_cut + potential + (black > 0 || coupons > 0 ? 10 : 0);
+    print("Post-holiday sale coupons: " + coupons + ". Black Day: " + black + "% (one purchase).");
+    print("Remaining spleen: " + (spleen_limit() - my_spleen_use()) + ". Remaining fullness: " + (fullness_limit() - my_fullness()) + ".");
+    print("Discount before jelly: " + active + "% active, " + best + "% with available gear and coupon.");
+    int price = pick_quote();
+    if (price <= 0) {
+        print("Uncle P's pickaxe row unavailable. No price assumed.", "orange");
+        return;
+    }
+    print("Live price: " + price + " Meat. Mafia catalog reference: 1000000 Meat before discounts.");
+    // Infer the purchase tier only when the quote matches the documented schedule.
+    int base = round(price * 100.0 / (100 - active));
+    if (base < 1000000 || base % 100000 != 0 || have_effect($effect[Sleazy Jellied]) > 0) {
+        print("Cannot verify the current discount tier. Use the live quote.", "orange");
+        return;
+    }
+    print("Estimated base " + base + " Meat. Each purchase adds 100000 until rollover or ascension.");
+    print("Next pick with available gear and coupon: " + (base / 100 * (100 - best)) + " Meat before consumable costs.");
+    if (spleen_limit() > my_spleen_use() || fullness_limit() > my_fullness())
+        print("With an additional one-use jelly discount: " + (base / 100 * (90 - best)) + " Meat before consumable costs.");
+}
+
+int daily_pick_cap() {
+    string cap = get_property("doomboDailyPickCap");
+    if (cap == "") return 5;
+    return max(0, min(10, to_int(cap)));
+}
+
+int picks_today() {
+    string day = today_to_string();
+    int [string] ledger;
+    file_to_map(prefix() + "purchases.txt", ledger);
+    int logged = 0;
+    foreach i, logtext in session_logs(1) {
+        matcher orders = create_matcher("(?im)^buy ([0-9,]+) Crimbonium pickaxes? for [0-9,]+ each from Uncle P's Antiques", logtext);
+        while (find(orders)) logged += to_int(group(orders, 1));
+    }
+    return max(logged, ledger[day]);
+}
+
+string [int] regions = {1:"default", 2:"hot", 3:"cold", 4:"stench", 5:"spooky", 6:"sleaze"};
+
+string map_xy(int id) {
+    return (id % 1333 - 666) + "," + (id / 1333 - 666);
+}
+
+string leg_key() { return today_to_string() + "/" + my_ascensions(); }
+
+void protect_rollover() {
+    if (have_effect($effect[A Date With Tomorrow]) > 0)
+        abort("Protecting A Date With Tomorrow. Finish rollover before spending turns.");
+}
+
+// Include manual and interrupted submissions. Opening a prompt alone does not count.
+boolean [string] tried_walls() {
+    boolean [string] tried;
+    file_to_map(prefix() + "walls.txt", tried);
+    foreach i, logtext in session_logs(2) {
+        matcher submitted = create_matcher("(?m)^crimbo26[.]php[?]action=digchoice&pos=(-?[0-9]+,-?[0-9]+)[^\\r\\n]*\\R(?:(?!crimbo26[.])[^\\r\\n]*\\R){0,4}?Took choice 1650/1:", logtext);
+        while (find(submitted)) tried[group(submitted,1)] = true;
+    }
+    return tried;
+}
+
+string excerpt(string html) {
+    string plain = mine_text(html);
+    plain = replace_all(create_matcher("(?i)(pwd|phash|password)\\s*[:=]\\s*\\S+|[a-f0-9]{24,}", plain), "[redacted]");
+    return substring(plain, 0, min(420, length(plain)));
+}
+
+void inspect_mine() {
+    boolean [string] tried = tried_walls();
+    boolean [int] opened;
+    file_to_map(prefix() + "opened.txt", opened);
+    print("Uncle P purchases today: " + picks_today() + "/" + daily_pick_cap() + " across ascensions. Set with doombo mine cap 0-10.");
+    if (handling_choice() || current_round() != 0) abort("Finish the current encounter before inspecting mining.");
+    // r29527 can leave consumed pickaxes in its local inventory after choice 1650.
+    if (!cli_execute("refresh inventory")) abort("Could not synchronize pickaxe inventory.");
+    int turns = my_adventures();
+    int meat = my_meat();
+    int picks = item_amount(to_item(12415));
+    int shards = item_amount(to_item(12463));
+    print("Inspection only. Inventory: " + picks + " pickaxes, " + shards + " Helletite shards. Hold shards for after ascension.");
+    mine_quote();
+    string [int] manifest;
+    file_to_map(prefix() + "current.txt", manifest);
+    string [int] meta = split_string(manifest[0], ",");
+    if (count(meta) != 4) print("Import a map to inspect excavation.");
+    else if (get_property("choiceAdventure1650") != "" && get_property("choiceAdventure1650") != "0")
+        print("Skipping wall inspection because choice 1650 automation is configured.", "orange");
+    else {
+        room [int] rooms;
+        int probes = 0;
+        boolean found = false;
+        for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+            clear(rooms);
+            if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Missing snapshot part.");
+            foreach id, r in rooms {
+                if (r.state != "dig" || id < 0 || id >= 1333 * 1333) continue;
+                if (handling_choice() || current_round() != 0) abort("Unexpected encounter. Stopping.");
+                string xy = (id % 1333 - 666) + "," + (id / 1333 - 666);
+                if (opened[id] || tried[xy]) continue;
+                probes += 1;
+                string html = visit_url("crimbo26.php?action=digchoice&pos=" + xy + "&page=1", false);
+                found = contains_text(html, "Road Closed") || contains_text(html, "Crimbonium pickaxe");
+                if (found) {
+                    string plain = mine_text(html);
+                    print("Wall " + xy + " " + substring(plain, 0, min(450, length(plain))));
+                    if (contains_text(plain, "no Crimbonium pickaxes") && picks > 0)
+                        print("Server reports zero usable pickaxes. Disregard the inventory count.", "orange");
+                    matcher buttons = create_matcher("(?i)type=['\"]?submit['\"]?[^>]*?value=['\"]([^'\"]+)", html);
+                    while (find(buttons)) print("Option: " + group(buttons, 1));
+                    print("Recorded excavation action: choice 1650 option 1. No choice submitted.");
+                }
+                if (handling_choice() && last_choice() == 1650) visit_url("crimbo26.php?action=leave", false);
+                if (found || probes >= 3 || handling_choice()) break;
+            }
+            if (found || probes >= 3 || handling_choice()) break;
+        }
+        if (!found) print("No recognizable excavation prompt. Refresh the saved map.", "orange");
+    }
+    print("Inspection changes: " + (my_meat() - meat) + " Meat, " + (my_adventures() - turns) + " adventures, " +
+        (item_amount(to_item(12415)) - picks) + " picks, " + (item_amount(to_item(12463)) - shards) + " shards.");
+}
+ 
+record mining_run {
+    int ceiling;
+    int budget;
+    int limit;
+    string organ;
+    int spent;
+    int purchased;
+    int daily;
+    int digs;
+    int start_turns;
+    string leg;
+};
+
+void mine_guard(mining_run run) {
+    string pref = get_property("choiceAdventure1650");
+    if (current_round() != 0 || handling_choice() || (pref != "" && pref != "0"))
+        abort("Mining requires idle play and manual choice 1650.");
+    if (run.leg != today_to_string() + "/" + my_ascensions() || my_adventures() != run.start_turns)
+        abort("Day, ascension or adventures changed. Stopping mining.");
+}
+
+item mining_pants() {
+    item pants = equipped_item($slot[pants]);
+    if ($items[Travoltan trousers, designer sweatpants, replica designer sweatpants] contains pants) return pants;
+    foreach gear in $items[Travoltan trousers, designer sweatpants, replica designer sweatpants]
+        if (item_amount(gear) > 0 && can_equip(gear)) return gear;
+    return $item[none];
+}
+
+// Charge gross expenditures, never offset purchases with mining proceeds.
+void charge_mine(mining_run run, int before, int maximum) {
+    int paid = before - my_meat();
+    if (paid > 0) run.spent += paid;
+    if (paid <= 0 || paid > maximum || run.spent > run.budget)
+        abort("Unexpected Meat change. Verify inventory and session log before continuing.");
+}
+
+int supply_price(item supply, int saving) {
+    if (item_amount(supply) > 0) return 0;
+    if (!can_interact()) return -1;
+    int quote = mall_price(supply);
+    return quote > 0 && quote < saving ? quote : -1;
+}
+
+void acquire_supply(mining_run run, item supply, int quote) {
+    if (item_amount(supply) > 0) return;
+    mine_guard(run);
+    if (quote <= 0 || quote > min(run.budget - run.spent, my_meat())) abort("Discount supply exceeds budget.");
+    int before = my_meat();
+    int got = buy(1, supply, quote);
+    if (got != 1 || item_amount(supply) < 1) abort("Could not obtain " + supply + " within the quoted price.");
+    charge_mine(run, before, quote);
+}
+
+boolean purchase_pick(mining_run run) {
+    mine_guard(run);
+    if (run.daily >= daily_pick_cap()) {
+        print("Daily pickaxe purchase cap reached.");
+        return false;
+    }
+    if (run.ceiling == 0 || run.spent >= run.budget) return false;
+    item pants = mining_pants();
+    if (pants != $item[none] && equipped_item($slot[pants]) != pants && !equip($slot[pants], pants))
+        abort("Cannot equip discount pants.");
+    int discount = (have_skill(to_skill(6035)) ? 5 : 0) + (pants == $item[none] ? 0 : 5);
+    boolean black = have_effect($effect[Black Day]) > 0;
+    boolean jelly = have_effect($effect[Sleazy Jellied]) > 0;
+    if (black) discount += 10;
+    if (jelly) discount += 10;
+    int initial = pick_quote();
+    int base = round(initial * 100.0 / (100 - discount));
+    if (base < 1000000 || base % 100000 != 0 || base / 100 * (100 - discount) != initial)
+        abort("Cannot verify the live pickaxe tier and discounts. No purchase.");
+    item coupon = $item[post-holiday sale coupon];
+    int coupon_cost = black ? -1 : supply_price(coupon, base / 10);
+    item extra = $item[none];
+    if (!jelly && run.organ == "jelly" && my_spleen_use() < spleen_limit()) extra = $item[sleaze jelly];
+    if (!jelly && run.organ == "toast" && my_fullness() + $item[toast with sleaze jelly].fullness <= fullness_limit())
+        extra = $item[toast with sleaze jelly];
+    int extra_cost = extra == $item[none] ? -1 : supply_price(extra, base / 10);
+    int expected = initial - (coupon_cost >= 0 ? base / 10 : 0) - (extra_cost >= 0 ? base / 10 : 0);
+    int all_in = expected + max(0, coupon_cost) + max(0, extra_cost);
+    print("Next pick: " + expected + " Meat, " + all_in + " with purchased discounts.");
+    if (expected > run.ceiling || all_in > min(my_meat(), run.budget - run.spent)) return false;
+    if (coupon_cost >= 0) acquire_supply(run, coupon, coupon_cost);
+    if (extra_cost >= 0) acquire_supply(run, extra, extra_cost);
+    if (extra_cost >= 0 && !(run.organ == "toast" ? eat(1, extra) : chew(1, extra)))
+        abort("Jelly discount failed. Stopping.");
+    if (extra_cost >= 0 && my_adventures() > run.start_turns) run.start_turns = my_adventures();
+    if (coupon_cost >= 0 && !use(1, coupon)) abort("Coupon failed. Stopping.");
+    mine_guard(run);
+    int price = pick_quote();
+    if (price != expected || price > run.ceiling || price > min(my_meat(), run.budget - run.spent))
+        abort("Live price " + price + " disagrees with plan or exceeds limits. No pick purchased.");
+    int before = my_meat();
+    int picks = item_amount(to_item(12415));
+    // Reserve the slot before submitting. An ambiguous purchase counts toward the cap.
+    string ledger_file = prefix() + "purchases.txt";
+    int [string] ledger;
+    file_to_map(ledger_file, ledger);
+    mine_guard(run);
+    run.daily = max(run.daily, ledger[today_to_string()]);
+    if (run.daily >= daily_pick_cap()) return false;
+    run.daily += 1;
+    ledger[today_to_string()] = run.daily;
+    if (!map_to_file(ledger, ledger_file)) abort("Cannot save daily purchase reservation.");
+    visit_url("shop.php?whichshop=unclep&action=buyitem&whichrow=1761&quantity=1&pwd&ajax=1", true);
+    if (!cli_execute("refresh inventory") || !cli_execute("refresh status")) abort("Cannot verify pickaxe purchase.");
+    charge_mine(run, before, price);
+    if (item_amount(to_item(12415)) != picks + 1) abort("Pickaxe purchase unverified. No retry.");
+    run.purchased += 1;
+    return true;
+}
+
+void close_wall() {
+    if (handling_choice() && last_choice() == 1650) visit_url("crimbo26.php?action=leave", false);
+}
+
+boolean dig_wall(mining_run run, string xy, boolean [string] tried) {
+    mine_guard(run);
+    string url = "crimbo26.php?action=digchoice&pos=" + xy + "&page=1";
+    string html = visit_url(url, false);
+    if (!contains_text(html, "Road Closed")) return false;
+    if (item_amount(to_item(12415)) == 0) {
+        close_wall();
+        if (!contains_text(to_lower_case(html), "no crimbonium pickaxes")) abort("Unexpected wall prompt. Refresh the map.");
+        if (!purchase_pick(run)) {
+            print("Pickaxe price or total budget limit reached.");
+            return true;
+        }
+        mine_guard(run);
+        html = visit_url(url, false);
+    }
+    if (!contains_text(html, "Road Closed")) return false;
+    if (!find(create_matcher("(?i)name=['\"]?whichchoice['\"]?\\s+value=['\"]?1650\\b", html)) ||
+        !find(create_matcher("(?i)name=['\"]?option['\"]?\\s+value=['\"]?1\\b", html)) ||
+        !contains_text(html, "Dig through the crystal") || contains_text(to_lower_case(html), "no crimbonium pickaxes") ||
+        contains_text(to_lower_case(html), "1 adventure") || (handling_choice() && last_choice() != 1650) ||
+        current_round() != 0 || item_amount(to_item(12415)) < 1 || my_adventures() != run.start_turns ||
+        run.digs >= run.limit || run.leg != today_to_string() + "/" + my_ascensions()) {
+        close_wall();
+        abort("Unverified excavation at " + xy + ". Nothing submitted.");
+    }
+    int [item] before_dig = get_inventory();
+    int shards = item_amount(to_item(12463));
+    int picks = item_amount(to_item(12415));
+    int meat = my_meat();
+    tried[xy] = true;
+    if (!map_to_file(tried, prefix() + "walls.txt")) abort("Cannot journal wall. No request sent.");
+    print("Excavating " + xy + " with " + picks + " pick(s).");
+    string response = visit_url("choice.php?pwd&whichchoice=1650&option=1", true);
+    if (!cli_execute("refresh inventory") || !cli_execute("refresh status")) abort("Failed to verify dig. No retry.");
+    if (item_amount(to_item(12463)) <= shards) {
+        close_wall();
+        print("No shard at " + xy + ". Picks " + picks + " -> " + item_amount(to_item(12415)) +
+            ". Wall excluded. Server: " + excerpt(response), "orange");
+        mine_guard(run);
+        if (item_amount(to_item(12415)) != picks || my_meat() != meat)
+            abort("Resources changed without a shard. Check inventory before continuing.");
+        if (find(create_matcher("(?i)already (?:dug|open|excavated)|no (?:longer a |more )?wall|guard tower", mine_text(response))))
+            return false;
+        print("Unverified dig. Stopping. Use mine run 0 0 1 to try a different wall with an owned pick.", "orange");
+        return true;
+    }
+    run.digs += 1;
+    print("Dig " + run.digs + " at " + xy + ": +" + (item_amount(to_item(12463)) - shards) + " shards, " +
+        item_amount(to_item(12415)) + " picks remaining.");
+    foreach it, n in get_inventory() if (n > before_dig[it] && it != to_item(12463))
+        print("Mining extra: " + it + " +" + (n - before_dig[it]), "green");
+    if (my_meat() > meat) print("Mining extra: +" + (my_meat() - meat) + " Meat", "green");
+    int delta = item_amount(to_item(12415)) - picks;
+    if (my_meat() < meat || (delta != -1 && delta != 10 && delta != 110)) abort("Unexpected dig cost or yield.");
+    close_wall();
+    mine_guard(run);
+    return run.digs >= run.limit;
+}
+
+void mine_run(string command) {
+    matcher cap = create_matcher("^mine cap ([0-9]|10)$", command);
+    if (find(cap)) {
+        set_property("doomboDailyPickCap", group(cap, 1));
+        print("Daily paid pick cap: " + daily_pick_cap() + ". No purchases or digs.");
+        return;
+    }
+    matcher args = create_matcher("^mine run ([0-9]{1,9}) ([0-9]{1,9}) ([1-9][0-9]{0,5})(?: (jelly|toast))?(?: (default|hot|cold|stench|spooky|sleaze))?$", command);
+    if (!find(args)) {
+        print("doombo mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION] (whole numbers, no commas). Use 0 0 for owned picks only.");
+        return;
+    }
+    mining_run run;
+    run.ceiling = to_int(group(args, 1));
+    run.budget = to_int(group(args, 2));
+    run.limit = to_int(group(args, 3));
+    run.daily = picks_today();
+    run.organ = group(args, 4);
+    run.start_turns = my_adventures();
+    run.leg = today_to_string() + "/" + my_ascensions();
+    mine_guard(run);
+    if (!cli_execute("refresh inventory")) abort("Cannot verify pickaxe inventory.");
+    string [int] manifest;
+    file_to_map(prefix() + "current.txt", manifest);
+    string [int] meta = split_string(manifest[0], ",");
+    if (count(meta) != 4 || to_int(meta[2]) <= 0) abort("Import the map before mining.");
+    item original = equipped_item($slot[pants]);
+    room [int] rooms;
+    boolean [string] tried = tried_walls();
+    boolean [int] opened;
+    file_to_map(prefix() + "opened.txt", opened);
+    string region = group(args, 5);
+    int [string] biomes;
+    if (region != "") {
+        for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+            clear(rooms);
+            if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
+            foreach id, r in rooms if (r.state == "fight") biomes["Next to " + r.zone] = r.element_id;
+        }
+        print("Targeting walls adjacent to " + region + " rooms. The revealed biome can differ.");
+    }
+    int stale = 0;
+    try {
+        for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+            clear(rooms);
+            if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
+            foreach id, r in rooms {
+                if (r.state != "dig" || id < 0 || id >= 1333 * 1333) continue;
+                if (opened[id] || tried[map_xy(id)] || (region != "" && regions[biomes[r.zone]] != region)) continue;
+                if (item_amount(to_item(12415)) == 0 && (run.daily >= daily_pick_cap() || run.ceiling == 0 || run.spent >= run.budget)) {
+                    print("No picks remaining within the configured limits.");
+                    return;
+                }
+                int completed = run.digs;
+                if (dig_wall(run, map_xy(id), tried)) return;
+                stale = run.digs == completed ? stale + 1 : 0;
+                if (stale >= 8) abort("Too many stale walls. Refresh the map.");
+            }
+        }
+        print("No further saved walls. Refresh the map.");
+    } finally {
+        if (equipped_item($slot[pants]) != original && !equip($slot[pants], original))
+            print("Restore pants manually: " + original, "red");
+        print("Mining: " + run.digs + " confirmed digs, " + run.purchased + " picks bought, " + run.spent +
+            " Meat charged. Holding " + item_amount(to_item(12463)) + " shards. No donations.");
+    }
+}
+
+
+int map_distance_squared(int id) {
+    int x = id % 1333 - 666;
+    int y = id / 1333 - 666;
+    return x * x + y * y;
+}
+
+void gem_report(string command, string [int] meta) {
+    string [int] names = {1:"Default", 2:"Hot", 3:"Cold", 4:"Stench", 5:"Spooky", 6:"Sleaze"};
+    int [int] bold;
+    int [int] fallback;
+    int [int] pile;
+    int [int] tub;
+    int [int] targets;
+    int [int] piles;
+    room [int] rooms;
+    for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
+        foreach id, r in rooms {
+            if (r.state != "fight") continue;
+            int region = r.element_id;
+            int matches = bold_count(r.code);
+            if (matches == 2 && (!(fallback contains region) || ends_with(r.zone, "Restaurant"))) fallback[region] = id;
+            if (matches == 3) {
+                targets[region] += 1;
+                if (!(bold contains region) || ends_with(r.zone, "Restaurant")) bold[region] = id;
+                if (command == "bolds") print(names[region] + " " + map_xy(id) + " " + r.code + " " + r.zone);
+            }
+            if (r.poi == "Pile of " + names[region] + " Gems") {
+                piles[region] += 1;
+                if (!(pile contains region) || map_distance_squared(id) > map_distance_squared(pile[region])) pile[region] = id;
+            }
+            if (r.poi == names[region] + " Tub" && (!(tub contains region) ||
+                map_distance_squared(id) > map_distance_squared(tub[region]))) tub[region] = id;
+        }
+    }
+    if (command == "bolds") return;
+    foreach i, label in names {
+        if (command != "gems" && command != "gems " + to_lower_case(label)) continue;
+        string msg = label + ": " + targets[i] + " all-bold rooms";
+        if (bold contains i) msg += ", try " + map_xy(bold[i]);
+        else if (fallback contains i) msg += ", two-letter option " + map_xy(fallback[i]);
+        if (i != 1) {
+            string mod = label + " Resistance";
+            msg += ". " + mod + " " + numeric_modifier(mod);
+            if (command != "gems" && maximize(to_lower_case(label) + " res, -tie", true))
+                msg += ", simulated " + numeric_modifier("Generated:_spec", mod);
+            msg += ". Piles " + piles[i];
+            if (pile contains i) msg += ", farthest " + map_xy(pile[i]);
+            if (tub contains i) msg += ", farthest tub " + map_xy(tub[i]);
+        }
+        print(msg);
+    }
+    print("Saved locations only. Use gems inspect X,Y for individual requirements. Use doombo gems hot (or another element) to simulate gear.");
+}
+
+// Shared observations from the PileRes sheet, not a distance formula.
+int pile_requirement(string xy) {
+    int [string] req = {"78,-4":6, "93,21":6, "87,-2":6, "573,541":51, "224,55":12, "231,65":12, "44,-7":4, "46,-8":4, "56,77":8, "86,-2":6, "82,15":6, "60,72":9, "57,81":8, "53,74":9, "378,647":51};
+    return req[xy];
+}
+
+void pile_hint(int id, string el, string html) {
+    string mod = el + " Resistance";
+    matcher gate = create_matcher("(?i)requires +([0-9]+) +" + mod + "\\b", mine_text(html));
+    boolean live = find(gate);
+    int req = live ? to_int(group(gate,1)) : pile_requirement(map_xy(id));
+    int [int] known;
+    file_to_map(prefix()+"requirements.txt",known);
+    if (live) {
+        known[id]=req;
+        if (!map_to_file(known,prefix()+"requirements.txt")) print("Could not cache requirement.","orange");
+    } else if (known[id]>0) req=known[id];
+    int current = to_int(numeric_modifier(mod));
+    print("Current " + mod + " " + current);
+    if (req == 0) { print("No known requirement. Check the live prompt."); return; }
+    print((live ? "Live" : (known[id]>0 ? "Cached" : "Sheet only")) + " requirement " + req + ". Gap " + max(0,req-current) + ".");
+    print("Estimated yield " + (2*req) + " gems based on twice the requirement.");
+    if (current >= req || handling_choice() || current_round() != 0) return;
+    string spec = to_lower_case(el) + " res, -tie";
+    if (have_familiar($familiar[Exotic Parrot])) spec += ", switch Exotic Parrot";
+    if (!maximize(spec,true)) return;
+    int projected = to_int(numeric_modifier("Generated:_spec",mod));
+    print("Simulated gear and familiar " + projected + ". Remaining gap " + max(0,req-projected) + ".");
+    if (projected >= req) return;
+    foreach s in $skills[Astral Shell,Elemental Saucesphere,Scarysauce] {
+        effect buff = to_effect(s);
+        int bonus = to_int(numeric_modifier(buff,mod));
+        if (have_skill(s) && have_effect(buff) == 0 && bonus > 0)
+            print(s + " +" + bonus + " for " + mp_cost(s) + " MP (not cast).");
+    }
+}
+
+void scout(string command, string [int] meta) {
+    matcher pos = create_matcher("^(gems inspect|inspect) (-?[0-9]{1,3}), *(-?[0-9]{1,3})$", command);
+    if (!find(pos)) abort("Usage: doombo inspect 573,541");
+    int x = to_int(group(pos,2));
+    int y = to_int(group(pos,3));
+    if (x < -666 || x > 666 || y < -666 || y > 666) abort("Invalid Labyrinth coordinates.");
+    int id = (y + 666) * 1333 + x + 666;
+    room [int] rooms;
+    for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
+        if (!(rooms contains id)) continue;
+        room r = rooms[id];
+        if (r.state != "fight" || r.poi == "-") abort("No saved point of interest at this location.");
+        if (group(pos,1) == "gems inspect" && !starts_with(r.poi, "Pile of ")) abort("No saved gem pile here.");
+        if (handling_choice() || current_round() != 0 || in_multi_fight() || choice_follows_fight()) abort("Finish the current encounter first.");
+        print(map_xy(id) + " " + r.zone + " - " + r.poi);
+        int before = my_adventures();
+        string html = visit_url("crimbo26.php?action=poi&pos=" + map_xy(id) + "&page=1", false);
+        print(excerpt(html));
+        matcher field = create_matcher("(?i)name=['\"]?whichchoice['\"]?\\s+value=['\"]?([0-9]+)", html);
+        if (find(field)) {
+            print("Choice " + group(field,1));
+            matcher button = create_matcher("(?i)type=['\"]?submit['\"]?[^>]*?value=['\"]([^'\"]+)", html);
+            while (find(button)) print("Button: " + group(button,1));
+            if (handling_choice() && last_choice() == to_int(group(field,1))) visit_url("crimbo26.php?action=leave", false);
+        }
+        matcher kind = create_matcher("^Pile of (Cold|Hot|Spooky|Stench|Sleaze) Gems$", r.poi);
+        if (find(kind)) pile_hint(id, group(kind,1), html);
+        print("No choice submitted. Adventures " + before + " -> " + my_adventures() + ". Active choice: " + handling_choice());
+        return;
+    }
+    abort("Room missing from saved map.");
+}
+
+boolean burn_idle() {
+    return current_round() == 0 && !handling_choice() && !in_multi_fight() && !choice_follows_fight()
+        && have_effect($effect[Beaten Up]) == 0 && my_inebriety() <= inebriety_limit();
+}
+
+boolean track_drop(item it, string output) {
+    int id = to_int(it);
+    if (output == "all") return true;
+    if (output == "gems") return id >= 12416 && id <= 12421;
+    return (id >= 12415 && id <= 12451) || (id >= 12455 && id <= 12457) ||
+        (id >= 12463 && id <= 12489) || (id >= 12494 && id <= 12528);
+}
+
+string drop_line(int [item] amounts) {
+    string line = "";
+    foreach it, n in amounts if (n > 0)
+        line += (line == "" ? "" : ", ") + it + " +" + n;
+    return line == "" ? "no matching drops" : line;
+}
+
+int [item] loot_snapshot(string output) {
+    if (output == "all") return get_inventory();
+    int [item] stock;
+    for i from 12415 to (output == "gems" ? 12421 : 12528) {
+        item it = to_item(i);
+        if (it != $item[none] && track_drop(it, output)) stock[it] = item_amount(it);
+    }
+    return stock;
+}
+
+record pile_target {
+    int id;
+    int el;
+    int req;
+    int bound;
+    boolean tried;
+};
+
+string pile_mod(int el) { return regions[el] + " Resistance"; }
+
+string pile_spec(int el) {
+    string spec = regions[el] + " res, -tie";
+    if (have_familiar($familiar[Exotic Parrot])) spec += ", switch Exotic Parrot";
+    return spec;
+}
+
+int pile_res(int el) { return to_int(numeric_modifier(pile_mod(el))); }
+
+int pile_projection(int el) {
+    if (!maximize(pile_spec(el),true)) return pile_res(el);
+    return max(pile_res(el),to_int(numeric_modifier("Generated:_spec",pile_mod(el))));
+}
+
+void pile_equip(int el) {
+    if (!maximize(pile_spec(el),false)) abort("Cannot maximize " + pile_mod(el));
+}
+
+// Only these five Doombo potions are eligible, and only from inventory.
+item pile_potion(int el) {
+    int [int] ids = {2:12472,3:12470,4:12488,5:12484,6:12465};
+    return to_item(ids[el]);
+}
+
+int pile_potion_bonus(int el) {
+    item it=pile_potion(el);
+    if (it==$item[none] || !it.usable || item_amount(it)<1) return 0;
+    effect e=effect_modifier(it,"Effect");
+    if (e==$effect[none] || have_effect(e)>0) return 0;
+    return max(0,to_int(numeric_modifier(e,pile_mod(el))));
+}
+
+// Optional direct casts only. Never retrieve potions or use a daily skill.
+int pile_buffs(int el, int need, boolean cast_now) {
+    int mp = my_mp();
+    int bonus = 0;
+    foreach s in $skills[Elemental Saucesphere,Astral Shell,Scarysauce] {
+        if (bonus >= need) break;
+        effect e = to_effect(s);
+        int n = to_int(numeric_modifier(e,pile_mod(el)));
+        if (n <= 0 || !have_skill(s) || have_effect(e) > 0 || mp < mp_cost(s)) continue;
+        mp -= mp_cost(s);
+        if (cast_now && (!use_skill(1,s) || have_effect(e) == 0)) break;
+        bonus += n;
+    }
+    return bonus;
+}
+
+void pile_guard(string leg, int adv, int meat) {
+    string pref = get_property("choiceAdventure1652");
+    if (!burn_idle() || leg != leg_key() || my_adventures()!=adv || my_meat()!=meat ||
+        (pref != "" && pref != "0")) abort("Pile run stopped. Check state, resources and choice 1652 automation.");
+}
+
+boolean pile_offer(string page, int el) {
+    string [int] terms = {2:"hell rub",3:"hell sapphire",4:"hell emerald",5:"hell hematite",6:"hell amethyst"};
+    string plain = to_lower_case(mine_text(page));
+    if (!contains_text(plain,"pile of " + regions[el] + " gems") || !contains_text(plain,terms[el])) return false;
+    matcher forms = create_matcher("(?is)<form\\b[^>]*>.*?</form>",page);
+    while (find(forms)) {
+        string form = group(forms,0);
+        if (find(create_matcher("(?i)name=['\"]?whichchoice['\"]?\\s+value=['\"]?1652\\b",form)) &&
+            find(create_matcher("(?i)name=['\"]?option['\"]?\\s+value=['\"]?1\\b",form)) &&
+            find(create_matcher("(?i)Pick them Up *\\(1(?: Adventure)?\\)",form)) &&
+            !find(create_matcher("(?i)disabled|<select|<textarea|name=['\"]?(?:quantity|whichitem|amount)",form))) return true;
+    }
+    return false;
+}
+
+void pile_leave() {
+    if (handling_choice() && last_choice()==1652) visit_url("crimbo26.php?action=leave",false);
+}
+
+int pile_gate(string page, int el) {
+    matcher gate = create_matcher("(?i)requires +([0-9]+) +" + pile_mod(el) + "\\b",mine_text(page));
+    return find(gate) ? to_int(group(gate,1)) : 0;
+}
+
+// Include manual pickups and pre-journal experiments, but never count a GET alone.
+void pile_history(string [int] journal) {
+    foreach i, lines in session_logs(1) {
+        matcher events = create_matcher("(?m)^crimbo26[.]php[?]action=poi&pos=(-?[0-9]+),(-?[0-9]+)|^Took choice 1652/1:|^Took choice (?!1652/1:)|^crimbo26[.]php[?]action=leave",lines);
+        int id = -1;
+        while (find(events)) {
+            if (contains_text(group(events,0),"action=poi")) {
+                id = (666+to_int(group(events,2)))*1333 + 666+to_int(group(events,1));
+                continue;
+            }
+            if (id >= 0 && contains_text(group(events,0),"1652/1:") && !(journal contains id))
+                journal[id] = today_to_string() + " session";
+            id = -1;
+        }
+    }
+}
+
+int pile_score(pile_target p) {
+    // A hidden requirement cannot exceed resistance at the lowest successful inspection.
+    if (p.req > 0) return p.req * 2;
+    return min(2*p.bound,round((map_distance_squared(p.id) ** 0.5)/10.0));
+}
+
+void lower_pile_res(string mode) {
+    if (my_familiar()==$familiar[Exotic Parrot] && !use_familiar($familiar[none]))
+        abort("Cannot temporarily dismiss the parrot.");
+    string spec="-tie, -familiar";
+    foreach el,name in regions if (el>1 && (mode=="all" || mode==name)) spec+=", -1 "+name+" res";
+    if (!maximize(spec,false)) abort("Could not minimize resistance.");
+    foreach el,name in regions if (el>1 && (mode=="all" || mode==name))
+        print("Scanning "+name+" at "+pile_res(el)+" resistance.");
+}
+
+void run_piles(string command,string [int] meta) {
+    matcher args = create_matcher("^gems (preview|survey|run) (all|hot|cold|stench|spooky|sleaze)(?: ([1-9][0-9]{0,3}))?((?: (?:reserve [0-9]{1,5}|each [1-9][0-9]{0,3}|scan [1-9][0-9]{0,2}|min [0-9]{1,4}|buffs|potions))*)$",command);
+    if (!find(args) || (group(args,1)=="run" && group(args,3)=="")) {
+        print("doombo gems preview|survey ELEMENT|all [scan N] or gems run ELEMENT|all MAX_TURNS [reserve N] [each N] [scan N] [min GEMS] [buffs] [potions]");
+        return;
+    }
+    boolean spend = group(args,1)=="run";
+    string mode = group(args,2);
+    int limit = to_int(group(args,3));
+    int [string] opt;
+    matcher flags = create_matcher(" (reserve|each|scan|min|buffs|potions)(?: ([0-9]+))?",group(args,4));
+    while (find(flags)) {
+        string key = group(flags,1);
+        if (opt contains key) abort("Duplicate option " + key);
+        opt[key] = key=="buffs" || key=="potions" ? 1 : to_int(group(flags,2));
+    }
+    int start = my_adventures();
+    int meat = my_meat();
+    string leg = leg_key();
+    if (spend) {
+        limit = min(limit,start-opt["reserve"]);
+        if (limit<=0) { print("Already at adventure reserve."); return; }
+        protect_rollover();
+    }
+    int each = opt["each"]>0 ? opt["each"] : limit;
+    int scan = opt["scan"]>0 ? opt["scan"] : max(5,mode=="all" ? min(each,ceil(limit/5.0)) : each);
+    pile_guard(leg,start,meat);
+    string file = prefix()+"piles.txt";
+    string [int] journal;
+    file_to_map(file,journal);
+    pile_history(journal);
+    int [int] known;
+    file_to_map(prefix()+"requirements.txt",known);
+    int [int,int] ids;
+    room [int] rooms;
+    int seen = 0;
+    for part from 0 to (to_int(meta[2])-1)/5000 {
+        clear(rooms);
+        if (!file_to_map(prefix()+meta[0]+"_"+part+".txt",rooms)) abort("Incomplete map.");
+        seen += count(rooms);
+        foreach id,r in rooms {
+            int el = r.element_id;
+            if (id<0 || id>=1333*1333 || el<2 || el>6 || r.state!="fight" ||
+                (mode!="all" && mode!=regions[el]) || to_lower_case(r.poi)!="pile of "+regions[el]+" gems") continue;
+            if (starts_with(journal[id],today_to_string()+" ") || starts_with(journal[id],"pending ")) continue;
+            ids[el,count(ids[el])] = id;
+        }
+    }
+    if (seen!=to_int(meta[2])) abort("Map size mismatch.");
+    pile_target [int] targets;
+    int [int] possible;
+    int [int] done;
+    boolean [int] consumed;
+    boolean survey=group(args,1)=="survey";
+    boolean lower=survey || spend;
+    int [int] bounds;
+    file_to_map(prefix()+"pile_bounds.txt",bounds);
+    foreach el in ids {
+        possible[el] = pile_projection(el)+(opt["buffs"]>0 ? pile_buffs(el,999,false) : 0);
+        if (opt["potions"]>0) possible[el]+=pile_potion_bonus(el);
+    }
+    pile_guard(leg,start,meat);
+    if (count(ids)==0) { print("No remaining pile locations in this map."); return; }
+    familiar saved_fam=my_familiar();
+    item [slot] prior;
+    if (lower) {
+        foreach sl in $slots[hat,back,shirt,weapon,off-hand,pants,acc1,acc2,acc3,familiar] prior[sl]=equipped_item(sl);
+        if (!cli_execute("checkpoint")) abort("Cannot checkpoint survey gear.");
+    }
+    boolean restored=true;
+    try {
+        if (lower) lower_pile_res(mode);
+        foreach el in ids {
+            sort ids[el] by -map_distance_squared(value);
+            // Give cached high-value candidates priority over closer unknowns.
+            sort ids[el] by -(known[value]>0 ? 2*known[value] : round((map_distance_squared(value) ** 0.5)/10.0));
+            if (survey) sort ids[el] by (known[value]>0 ? 2 : bounds[value]>0 ? 1 : 0);
+            int best = -1;
+            int checked = 0;
+            foreach idx,id in ids[el] {
+                if (checked>=scan && !survey) break;
+                if (survey && (known[id]>0 || checked>=scan)) {
+                    if (known[id]>0) print("Cached "+regions[el]+" "+map_xy(id)+" requires "+known[id]+", estimate "+(2*known[id]));
+                    if (known[id]<=0 || known[id]>possible[el] || known[id]*2<opt["min"]) continue;
+                    pile_target cached;
+                    cached.id=id; cached.el=el; cached.req=known[id];
+                    int next=count(targets);
+                    targets[next]=cached;
+                    if (best<0 || pile_score(cached)>pile_score(targets[best])) best=next;
+                    continue;
+                }
+                if (!survey && known[id]>0 && (known[id]>possible[el] || known[id]*2<opt["min"])) continue;
+                pile_guard(leg,start,meat);
+                string page = visit_url("crimbo26.php?action=poi&pos="+map_xy(id)+"&page=1",false);
+                checked += 1;
+                int req = pile_gate(page,el);
+                boolean ready = pile_offer(page,el);
+                pile_leave();
+                pile_guard(leg,start,meat);
+                if (page=="") abort("Empty pile response. Stopping.");
+                if (req>0) {
+                    known[id]=req;
+                    remove bounds[id];
+                    if (survey) print("Measured "+regions[el]+" "+map_xy(id)+" requires "+req+", estimate "+(req*2));
+                } else if (ready && known[id]==0) {
+                    if (!(bounds contains id) || pile_res(el)<bounds[id]) bounds[id]=pile_res(el);
+                    if (survey) print("Hidden "+regions[el]+" "+map_xy(id)+" requires at most "+bounds[id]+".");
+                }
+                if (!ready && req==0) {
+                    print("No verified pile at "+map_xy(id)+". Skipping.","orange");
+                    continue;
+                }
+                if (req==0) req = known[id]>0 ? known[id] : pile_requirement(map_xy(id));
+                if (req>possible[el] || (opt["min"]>0 && (req==0 || req*2<opt["min"]))) continue;
+                pile_target p;
+                p.id=id; p.el=el; p.req=req; p.bound=bounds[id];
+                int pos=count(targets);
+                targets[pos]=p;
+                if (best<0 || pile_score(p)>pile_score(targets[best])) best=pos;
+            }
+            string report = regions[el]+" at "+pile_res(el)+" resistance checked "+checked+"/"+count(ids[el])+", projected resistance "+possible[el];
+            if (best<0) print(report+". No eligible pile in scan. Resistance item: "+pile_potion(el)+" ("+item_amount(pile_potion(el))+" owned).");
+            else {
+                pile_target p=targets[best];
+                print(report+". Best "+map_xy(p.id)+(p.req>0 ? " requires "+p.req+", estimated "+(p.req*2)+" gems." : " already eligible, yield unknown."));
+            }
+        }
+    } finally {
+        if (lower) {
+            pile_leave();
+            if (my_familiar()!=saved_fam && !use_familiar(saved_fam)) restored=false;
+            if (!cli_execute("outfit checkpoint")) restored=false;
+            foreach sl,it in prior if (equipped_item(sl)!=it) {
+                print("Check "+sl+" expected "+it+", found "+equipped_item(sl),"red");
+                restored=false;
+            }
+        }
+    }
+    if (count(bounds)>0 && !map_to_file(bounds,prefix()+"pile_bounds.txt")) abort("Cannot save pile bounds.");
+    if (count(known)>0 && !map_to_file(known,prefix()+"requirements.txt")) abort("Cannot save pile requirements.");
+    if (!restored) abort("Check survey outfit before continuing. No pickups submitted.");
+    pile_guard(leg,start,meat);
+    if (survey) {
+        sort targets by -pile_score(value);
+        int shown=0;
+        foreach idx,p in targets {
+            if (p.req<=0 || shown>=10) continue;
+            shown+=1;
+            print("#"+shown+" "+regions[p.el]+" "+map_xy(p.id)+" requires "+p.req+", estimated "+(p.req*2));
+        }
+        print("Survey complete. Outfit restored. No pickups. Adventures "+start+" -> "+my_adventures());
+        return;
+    }
+    if (!spend) { print("Preview only. No pickups, gear changes or casts."); return; }
+    if (count(targets)==0) { print("No targets. Refresh the relay map or widen the scan."); return; }
+    familiar original = my_familiar();
+    int total=0;
+    int [item] gains;
+    pile_guard(leg,start,meat);
+    if (!cli_execute("checkpoint")) abort("Cannot save outfit.");
+    try {
+        while (total<limit) {
+            int best=-1;
+            foreach idx,p in targets {
+                if (p.tried || done[p.el]>=each) continue;
+                if (best<0 || pile_score(p)>pile_score(targets[best]) ||
+                    (pile_score(p)==pile_score(targets[best]) && done[p.el]<done[targets[best].el])) best=idx;
+            }
+            if (best<0) break;
+            pile_target p=targets[best];
+            targets[best].tried=true;
+            int el=p.el;
+            string xy=map_xy(p.id);
+            protect_rollover();
+            pile_guard(leg,start-total,meat);
+            if (my_adventures()<=opt["reserve"]) break;
+            pile_equip(el);
+            pile_guard(leg,start-total,meat);
+            int reach = pile_res(el) + (opt["buffs"]>0 ? pile_buffs(el,999,false) : 0);
+            if (p.req>reach && opt["potions"]>0 && !consumed[el] && reach+pile_potion_bonus(el)>=p.req) {
+                consumed[el]=true;
+                if (!use(1,pile_potion(el))) abort("Resistance potion failed.");
+            }
+            if (p.req>pile_res(el) && opt["buffs"]>0 && p.req<=pile_res(el)+pile_buffs(el,999,false))
+                pile_buffs(el,p.req-pile_res(el),true);
+            pile_guard(leg,start-total,meat);
+            if (p.req>pile_res(el)) { print("Skipping "+xy+" below requirement."); continue; }
+            int before=my_adventures();
+            item gem=to_item(12415+el);
+            int stock=item_amount(gem);
+            if (gem==$item[none]) abort("Unknown gem item.");
+            string page=visit_url("crimbo26.php?action=poi&pos="+xy+"&page=1",false);
+            if (!pile_offer(page,el) || !handling_choice() || last_choice()!=1652) {
+                pile_leave();
+                pile_guard(leg,before,meat);
+                print("Skipped "+xy+". Unverified pickup prompt. "+excerpt(page),"orange");
+                continue;
+            }
+            protect_rollover();
+            if (leg!=leg_key() || current_round()!=0 || before!=my_adventures() || my_meat()!=meat ||
+                before<=opt["reserve"] || pile_res(el)<p.req || item_amount(gem)!=stock)
+                abort("State changed. No pickup submitted.");
+            journal[p.id]="pending "+leg;
+            if (!map_to_file(journal,file)) abort("Could not journal pickup.");
+            string receipt=visit_url("choice.php?pwd&whichchoice=1652&option=1",true);
+            if (!cli_execute("refresh status")) abort("Cannot verify pickup. No retry.");
+            int delta=item_amount(gem)-stock;
+            if (delta<=0 || before-my_adventures()!=1 || !burn_idle() || leg!=leg_key() || my_meat()!=meat)
+                abort("Unverified pickup at "+xy+". No retry. "+excerpt(receipt));
+            done[el]+=1;
+            total+=1;
+            gains[gem]+=delta;
+            journal[p.id]=today_to_string()+" "+el+" "+p.req+" "+delta;
+            if (!map_to_file(journal,file)) abort("Pickup confirmed but receipt save failed.");
+            print(xy+" +"+delta+" "+gem+". Adventures left "+my_adventures());
+            if (p.req>0 && delta!=2*p.req) print("Yield differs from twice the requirement.","orange");
+        }
+    } finally {
+        pile_leave();
+        if (my_familiar()!=original && !use_familiar(original)) print("Restore familiar manually: "+original,"red");
+        if (!cli_execute("outfit checkpoint")) print("Check outfit restoration.","red");
+        print("Piles: "+total+" confirmed, adventures "+start+" -> "+my_adventures()+". "+drop_line(gains));
+    }
+}
+
+// Only allow one-turn options whose choice and button were recorded in the session.
+boolean harvest_form(string html, int choice, string label) {
+    matcher forms = create_matcher("(?is)<form\\b[^>]*>.*?</form>", html);
+    while (find(forms)) {
+        string form = group(forms,0);
+        if (find(create_matcher("(?i)name=['\"]?whichchoice['\"]?\\s+value=['\"]?" + choice + "\\b", form)) &&
+            find(create_matcher("(?i)name=['\"]?option['\"]?\\s+value=['\"]?1\\b", form)) &&
+            contains_text(form, label + " (1 Adventure)") &&
+            !find(create_matcher("(?i)<select|<textarea|name=['\"]?(?:whichitem|quantity|amount)", form))) return true;
+    }
+    return false;
+}
+
+void harvest(string command, string [int] meta) {
+    matcher args = create_matcher("^farm (veins|meat) ([0-9]{1,5}) ([1-9][0-9]{0,4})(?: (default|cold|hot|spooky|stench|sleaze))?$", command);
+    if (!find(args)) {
+        print("doombo farm veins|meat RESERVE MAX_VISITS [REGION]");
+        return;
+    }
+    boolean vein = group(args,1) == "veins";
+    string poi = vein ? "Gem Vein" : "Meat Mound";
+    string label = vein ? "Mine the Vein" : "Carve Some Out";
+    int choice = vein ? 1647 : 1646;
+    int reserve = to_int(group(args,2));
+    int limit = to_int(group(args,3));
+    string region = group(args,4);
+    int start = my_adventures();
+    string leg = leg_key();
+    string file = prefix() + "harvest.txt";
+    string [int] visited;
+    file_to_map(file, visited);
+    int done = 0;
+    int stale = 0;
+    int gained = 0;
+    room [int] rooms;
+    try {
+        for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+            clear(rooms);
+            if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
+            foreach id, r in rooms {
+                if (done >= limit || my_adventures() <= reserve) return;
+                if (id < 0 || id >= 1333 * 1333 || r.state != "fight" || r.poi != poi || !(regions contains r.element_id)) continue;
+                if (region != "" && region != regions[r.element_id]) continue;
+                if (visited[id] == leg) continue;
+                protect_rollover();
+                string pref = get_property("choiceAdventure" + choice);
+                if (!burn_idle() || leg != leg_key() || (pref != "" && pref != "0")) abort("Check current encounter or choice automation.");
+                int before = my_adventures();
+                int meat = my_meat();
+                int [item] old = loot_snapshot("gems");
+                string xy = map_xy(id);
+                string page = visit_url("crimbo26.php?action=poi&pos=" + xy + "&page=1", false);
+                if (before != my_adventures() || my_meat() != meat || current_round() != 0 ||
+                    (handling_choice() && last_choice() != choice) || leg != leg_key()) abort("Unexpected state at " + xy);
+                if (!harvest_form(page, choice, label)) {
+                    if (handling_choice()) visit_url("crimbo26.php?action=leave", false);
+                    print("Skipped " + xy + " " + excerpt(page), "orange");
+                    if (++stale >= 4 || !burn_idle() || page == "") return;
+                    continue;
+                }
+                visited[id] = leg;
+                if (!map_to_file(visited, file)) abort("Cannot save harvest attempt.");
+                string response = visit_url("choice.php?pwd&whichchoice=" + choice + "&option=1", true);
+                if (!cli_execute("refresh status")) abort("Unverified visit. No retry.");
+                int delta = my_meat() - meat;
+                string result = delta + " Meat";
+                if (vein) {
+                    if (delta < 0) abort("Unexpected Meat cost.");
+                    delta = 0;
+                    int [item] now = loot_snapshot("gems");
+                    int [item] rewards;
+                    foreach it, n in now if (n > old[it]) {
+                        rewards[it] = n - old[it];
+                        delta += rewards[it];
+                    }
+                    result = drop_line(rewards);
+                }
+                if (!burn_idle() || leg_key() != leg || my_adventures() != before - 1 || delta <= 0) {
+                    print("Unverified result at " + xy + ". No retry. " + excerpt(response), "orange");
+                    return;
+                }
+                done += 1;
+                gained += delta;
+                stale = 0;
+                print(poi + " " + xy + " " + result);
+            }
+        }
+        print("No more saved targets. Refresh the relay map.");
+    } finally {
+        print(done + " confirmed visits, +" + gained + (vein ? " gems" : " Meat") + ". Adventures " + start + " -> " + my_adventures());
+    }
+}
+
+int gem_goal(int el) {
+    string value = get_property("doomboGoal_" + regions[el]);
+    return value == "" ? 11 : max(0, to_int(value));
+}
+
+int remaining(int el) {
+    return max(0, gem_goal(el) - item_amount(to_item(12415 + el)));
+}
+
+void plan(string command) {
+    matcher goal = create_matcher("^goal (all|default|hot|cold|stench|spooky|sleaze) ([0-9]{1,7})$", command);
+    if (starts_with(command, "goal")) {
+        if (!find(goal)) { print("doombo goal REGION|all DESIRED_INVENTORY"); return; }
+        foreach el, name in regions if (group(goal,1) == "all" || group(goal,1) == name)
+            set_property("doomboGoal_" + name, group(goal,2));
+    }
+    print("Ascension " + my_ascensions() + ", " + my_adventures() + " adventures. " +
+        item_amount(to_item(12415)) + " picks, " + item_amount(to_item(12463)) + " shards held. No donations.");
+    if (have_effect($effect[A Date With Tomorrow]) > 0) print("Rollover protected. Turn spending disabled.", "orange");
+    if (!burn_idle()) print("Finish your encounter or check character state before farming.", "orange");
+    claim_status();
+    int need = 0;
+    foreach el, name in regions {
+        item gem = to_item(12415 + el);
+        int gap = remaining(el);
+        print(name + " " + gem + ": " + item_amount(gem) + "/" + gem_goal(el) + ", short " + gap +
+            ". Shop: " + to_item(12422 + (el - 1) * 5) + " (1), " + to_item(12423 + (el - 1) * 5) + " (10).");
+        if (gap > 0 && (need == 0 || gap > remaining(need))) need = el;
+    }
+    if (need > 0) print("Largest gap: " + regions[need] + ". Check piles, then try doombo farm veins 50 1 " + regions[need] +
+        " or doombo burn 50 goals 10 doombo.");
+    else print("All inventory goals met.");
+    print("Goals are inventory targets. No shop orders placed. Set with doombo goal REGION|all COUNT.");
+}
+
+void piles(string command, string [int] meta) {
+    matcher args = create_matcher("^piles (hot|cold|stench|spooky|sleaze)(?: ([1-9][0-9]?))?$", command);
+    if (!find(args)) { print("doombo piles ELEMENT [COUNT]"); return; }
+    string el = group(args,1);
+    int limit = group(args,2) == "" ? 10 : to_int(group(args,2));
+    int [int] candidates;
+    room [int] rooms;
+    for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
+        foreach id, r in rooms if (r.state == "fight" && to_lower_case(r.poi) == "pile of " + el + " gems")
+            candidates[count(candidates)] = id;
+    }
+    sort candidates by -map_distance_squared(value);
+    float res = numeric_modifier(el + " Resistance");
+    float possible = res;
+    if (maximize(el + " res, -tie", true)) possible = numeric_modifier("Generated:_spec", el + " Resistance");
+    print(el + " resistance " + res + ", simulated " + possible + ". Farthest first. No gear changed.");
+    foreach i, id in candidates {
+        if (i >= limit) break;
+        string xy = map_xy(id);
+        int req = pile_requirement(xy);
+        print("doombo gems inspect " + xy + " - " + (req == 0 ? "unknown requirement" :
+            "reported " + req + (res >= req ? " ready" : (possible >= req ? " reachable with gear" : " needs buffs"))));
+    }
+}
+
+void session_report(int days) {
+    int digs = 0;
+    int submits = 0;
+    int burned = 0;
+    int charges = 0;
+    int turns = 0;
+    foreach i, logtext in session_logs(days) {
+        matcher actions = create_matcher("(?m)^Took choice 1650/1:", logtext);
+        while (find(actions)) submits += 1;
+        matcher receipts = create_matcher("(?m)^You acquire (?:an item: )?shard(?:s)? of Helletite\\b", logtext);
+        while (find(receipts)) digs += 1;
+        matcher burns = create_matcher("(?m)^> Burn: ([0-9]+) confirmed fights[.] Adventures ([0-9]+) -> ([0-9]+)", logtext);
+        while (find(burns)) {
+            burned += to_int(group(burns,1));
+            turns += to_int(group(burns,2)) - to_int(group(burns,3));
+        }
+        matcher prices = create_matcher("(?m)^buy [0-9,]+ Crimbonium pickaxes? for [0-9,]+ each from Uncle P's Antiques\\RYou spent ([0-9,]+) Meat", logtext);
+        while (find(prices)) charges += to_int(group(prices,1));
+    }
+    print("Logged burns: " + burned + " wins, net " + turns + " adventures spent.");
+    print("Wall submissions: " + submits + ", shard receipts: " + digs + ". Includes manual actions.");
+    print("Uncle P receipt total: " + charges + " Meat, excluding mall and supplies. Paid slots counted today: " +
+        picks_today() + "/" + daily_pick_cap() + ".");
+}
+
+void zone_drops() {
+    string [int] zones = {12464:"Abattoir", 12465:"Bordello", 12466:"Casino", 12467:"Dungeon", 12468:"Edifice", 12469:"Fortress", 12470:"Gazebo", 12471:"Henge", 12472:"Igloo", 12473:"Jail", 12474:"Kiosk", 12475:"Library", 12476:"Museum", 12477:"Nursery", 12478:"Orphanage", 12479:"Prison", 12480:"Quarry", 12481:"Restaurant", 12482:"Spire", 12483:"Theater", 12484:"Undercroft", 12485:"Vault", 12486:"Windmill", 12487:"Xylophone-Store", 12488:"Yurt", 12489:"Ziggurat"};
+    foreach id, name in zones {
+        item it = to_item(id);
+        print(name + " - " + (it == $item[none] ? "item #" + id : it + " (" + item_amount(it) + " held)") +
+            " - doombo burn 50 rotate 5 doombo zone " + to_lower_case(name));
+    }
+}
+
+void help_doombo() {
+    print("Piles: gems preview|survey ELEMENT|all [scan N] or gems run ELEMENT|all MAX_TURNS [reserve N] [each N] [scan N] [min GEMS] [buffs] [potions]");
+    print("Reports: status, plan, log [2], drops, rares, scan, bolds, gems [ELEMENT], piles ELEMENT [COUNT], inspect X,Y");
+    print("Set inventory targets: goal REGION|all COUNT. Regions: default hot cold stench spooky sleaze.");
+    print("Burn: burn RESERVE REGION|rotate|balance|goals [MAX_FIGHTS] [quiet|all|doombo|gems] [zone NAME]");
+    print("Save verbosity: burn output quiet|all|doombo|gems. Rotate uses 3/3 rooms. Goals stops at targets.");
+    print("Farm: farm veins|meat RESERVE MAX_VISITS [REGION]. Inspect other POIs first. Search by name with doombo NAME.");
+    print("Bonanza: update, check, bonanza list. Only bonanza collects.");
+    print("Sea adapter: sea [rotate|balance|REGION] [OUTPUT] turns=N. Bare sea is a preview.");
+    print("Mining: mine, mine cap 0-10, mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION]");
+}
+
+void burn_turns(string command, string [int] meta) {
+    matcher setting = create_matcher("^burn output (all|doombo|gems|quiet)$", command);
+    if (find(setting)) {
+        set_property("doomboBurnOutput", group(setting,1));
+        print("Burn output saved: " + group(setting,1));
+        return;
+    }
+    matcher args = create_matcher("^burn ([0-9]{1,5}) (cold|hot|spooky|stench|sleaze|default|rotate|balance|goals)(?: ([1-9][0-9]{0,4}))?(?: (all|doombo|gems|quiet))?(?: zone ([a-z-]+))?$", command);
+    if (!find(args)) {
+        print("doombo burn RESERVE REGION|rotate|balance|goals [MAX_FIGHTS] [all|doombo|gems|quiet] [zone QUARRY]");
+        print("Example: doombo burn 50 cold 3 leaves at least 50 adventures and attempts up to 3 fights.");
+        return;
+    }
+    int reserve = to_int(group(args,1));
+    string mode = group(args,2);
+    int limit = min(my_adventures() - reserve, group(args,3) == "" ? my_adventures() : to_int(group(args,3)));
+    if (limit <= 0) { print("Already at reserve."); return; }
+    protect_rollover();
+    string output = group(args,4);
+    if (output == "") output = get_property("doomboBurnOutput");
+    if (!find(create_matcher("^(all|doombo|gems)$", output))) output = "quiet";
+    string zone = group(args,5);
+    int [int] scores;
+    int [int] targets;
+    room [int] rooms;
+    for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
+        foreach id, r in rooms {
+            int el = r.element_id;
+            if (id < 0 || id >= 1333 * 1333 || r.state != "fight" || !(regions contains el)) continue;
+            if (mode != "rotate" && mode != "balance" && mode != "goals" && mode != regions[el]) continue;
+            if (zone != "" && !ends_with(to_lower_case(r.zone), " " + zone)) continue;
+            int score = bold_count(r.code);
+            if (zone == "" && score < (mode == "rotate" ? 3 : 2)) continue;
+            if ((targets contains el) && (scores[el] > score || (scores[el] == score && !ends_with(r.zone, "Restaurant")))) continue;
+            scores[el] = score;
+            targets[el] = id;
+        }
+    }
+    int [int] route;
+    foreach region, id in targets {
+        print(regions[region] + " " + scores[region] + "/3 bold at " + map_xy(id));
+        route[count(route)] = region;
+    }
+    if (count(route) == 0) abort("No matching combat rooms. Check the zone and saved map.");
+    int completed = 0;
+    int start = my_adventures();
+    string leg = leg_key();
+    int initial_picks = item_amount(to_item(12415));
+    string filter = output == "quiet" ? "gems" : output;
+    int [item] totals;
+    int [item] prior = loot_snapshot(filter);
+    try {
+        while (completed < limit && my_adventures() > reserve) {
+            protect_rollover();
+            if (!burn_idle() || leg != leg_key()) abort("Stopped for encounter, rollover or character state.");
+            int target = route[completed % count(route)];
+            if (mode == "goals") {
+                foreach el in targets if (remaining(el) > remaining(target)) target = el;
+                if (remaining(target) == 0) { print("Goals met for all routed regions."); break; }
+            }
+            if (my_hp() < my_maxhp() * 0.5 && have_skill($skill[Cannelloni Cocoon]) && my_mp() >= mp_cost($skill[Cannelloni Cocoon]))
+                use_skill(1, $skill[Cannelloni Cocoon]);
+            if (my_hp() < my_maxhp() * 0.5) abort("Below half HP. Heal before resuming.");
+            int before = my_adventures();
+            int played = total_turns_played();
+            if (mode == "balance") foreach el in targets
+                if (item_amount(to_item(12415 + el)) < item_amount(to_item(12415 + target))) target = el;
+            string xy = map_xy(targets[target]);
+            if (before <= reserve || !burn_idle()) break;
+            visit_url("crimbo26.php?action=adventure&pos=" + xy, false);
+            if (current_round() > 0) {
+                string macro = "abort hppercentbelow 25; abort pastround 15; ";
+                if (have_skill(to_skill(4034)) && my_mp() >= mp_cost(to_skill(4034)) + 30) macro += "skill 4034; ";
+                if (have_skill(to_skill(4012))) macro += "while !mpbelow " + max(1, mp_cost(to_skill(4012)) + 30) + "; skill 4012; endwhile; ";
+                run_combat(macro + "attack; repeat");
+            }
+            if (!burn_idle() || !get_property("_lastCombatWon").to_boolean() || get_property("_lastCombatLost").to_boolean())
+                abort("Combat not confirmed at " + xy + ". Check the relay browser.");
+            if (total_turns_played() != played + 1 || my_adventures() < reserve)
+                abort("Unexpected turn count at " + xy + ". Check before resuming.");
+            completed += 1;
+            int [item] now = loot_snapshot(filter);
+            int [item] gained;
+            foreach it, n in now if (n > prior[it]) {
+                gained[it] = n - prior[it];
+                totals[it] += gained[it];
+            }
+            prior = now;
+            if (output != "quiet") print("#" + completed + " " + regions[target] + " " + xy + " " +
+                get_property("lastEncounter") + " - " + drop_line(gained));
+            if (completed % 10 == 0) print(completed + " fights. Adventures left: " + my_adventures());
+        }
+    } finally {
+        print("Burn: " + completed + " confirmed fights. Adventures " + start + " -> " + my_adventures());
+        print(filter + " totals: " + drop_line(totals));
+        if (output == "quiet") print("Pickaxes gained: " + (item_amount(to_item(12415)) - initial_picks));
+    }
+}
+
+
+// LoopTheSea appends the generated turn count to its late-daily command.
+// Do not inherit an unbounded burn or run the loop from this adapter.
+void sea_burn(string command, string [int] meta) {
+    if (command == "sea") {
+        print("Optional LoopTheSea late-daily command: doombo sea rotate doombo");
+        print("Current loopTheSea_leg2LateDailyTurnBurnCommand: " + get_property("loopTheSea_leg2LateDailyTurnBurnCommand"));
+        print("Preview only. No preferences changed.");
+        return;
+    }
+    matcher args = create_matcher("^sea(?: (rotate|balance|default|hot|cold|spooky|stench|sleaze))?(?: (quiet|all|doombo|gems))? turns=([0-9]{1,5})$", command);
+    if (!find(args)) abort("Expected doombo sea [MODE] [OUTPUT] turns=N");
+    int turns = to_int(group(args,3));
+    if (turns == 0) return;
+    if (turns > my_adventures() || !can_interact() || my_fullness() > fullness_limit() ||
+        my_spleen_use() > spleen_limit() || !burn_idle()) abort("Unsafe Sea burn state or insufficient adventures.");
+    int reserve = my_adventures() - turns;
+    string mode = group(args,1) == "" ? "rotate" : group(args,1);
+    string output = group(args,2) == "" ? "doombo" : group(args,2);
+    burn_turns("burn " + reserve + " " + mode + " " + turns + " " + output, meta);
+    if (my_adventures() != reserve) abort("Sea burn ended off target. Check before continuing.");
+}
+
+void main(string command) {
+    command = replace_all(create_matcher("\\s+", to_lower_case(command)), " ");
+    command = replace_all(create_matcher("^ | $", command), "");
+    if (command == "drops") { zone_drops(); return; }
+    if (command == "help") { help_doombo(); return; }
+    if (command == "plan" || starts_with(command, "goal")) { plan(command); return; }
+    if (command == "log" || command == "log 2") { session_report(command == "log" ? 1 : 2); return; }
+    if (command == "") help_doombo();
+    if (starts_with(command, "mine ")) {
+        mine_run(command);
+        return;
+    }
+    if (command == "mine") {
+        print("Spend only with doombo mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION]");
+
+        inspect_mine();
+        return;
+    }
+    if (command == "update" || command == "check") {
+        boolean pending = claim_status();
+        if (command == "update" || pending) update_veins(pending, false);
+        return;
+    }
+    if (command == "bonanza") {
+        protect_rollover();
+        claim_status();
+        if (can_collect()) update_veins(true, true);
+        return;
+    }
+    if (command == "" || command == "status") claim_status();
+    if (command == "rares") rare_inventory();
+    string [int] manifest;
+    if (!file_to_map(prefix() + "current.txt", manifest) || manifest[0] == "") {
+        if (starts_with(command, "sea ")) abort("Import the Doombo map before Sea burns.");
+        print("No saved map. Select Doombo in the relay browser script menu and import.");
+        return;
+    }
+    string [int] meta = split_string(manifest[0], ",");
+    if (count(meta) != 4 || to_int(meta[2]) <= 0 || to_int(meta[2]) > 1333 * 1333) abort("Invalid map index. Reimport.");
+    int total = to_int(meta[2]);
+    print("Saved " + meta[3] + " UTC. " + total + " map entries including dig sites.");
+    if (command == "" || command == "status") return;
+    if (command == "sea" || starts_with(command, "sea ")) { sea_burn(command, meta); return; }
+    if (starts_with(command,"gems survey") || starts_with(command,"gems run") || starts_with(command,"gems preview")) { run_piles(command,meta); return; }
+    if (starts_with(command, "gems inspect") || starts_with(command, "inspect ")) {
+        scout(command, meta);
+        return;
+    }
+    if (command == "farm" || starts_with(command, "farm ")) {
+        harvest(command, meta);
+        return;
+    }
+    if (command == "burn" || starts_with(command, "burn ")) {
+        burn_turns(command, meta);
+        return;
+    }
+    if (command == "bolds" || command == "gems" || starts_with(command, "gems ")) {
+        gem_report(command, meta);
+        return;
+    }
+    if (command == "piles" || starts_with(command, "piles ")) { piles(command, meta); return; }
+    if (command == "bonanza list") command = "giant vein of gems";
+    int [string] counts;
+    room [int] rooms;
+    int seen = 0;
+    int matched = 0;
+    for part from 0 to (total - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Missing map part. Reimport.");
+        seen += count(rooms);
+        foreach id, r in rooms {
+            counts[r.state] += 1;
+            if (r.poi != "-") counts[r.poi] += 1;
+            if (command == "scan") continue;
+            if (command == "rares") {
+                if (r.state != "fight" || !all_bold(r.code)) continue;
+            } else if (!contains_text(to_lower_case(r.poi + " " + r.zone + " " + r.code + " " + r.state), command)) continue;
+            matched += 1;
+            if (matched <= 50) print((id % 1333 - 666) + "," + (id / 1333 - 666) + "  " + r.state + " " + r.code + " " + r.zone + "  " + r.poi);
+        }
+    }
+    if (seen != total) abort("Map size mismatch. Reimport.");
+    if (command == "scan") {
+        foreach label, n in counts print(label + "  " + n);
+    } else print(matched + " matches, showing up to 50. Availability unverified.");
+}
+
+
+
+
+
+
+

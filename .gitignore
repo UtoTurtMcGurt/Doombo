@@ -1,0 +1,12 @@
+# Per-character Doombo state written by the script
+data/doombo26_*.txt
+
+# KoLmafia runtime/user data
+sessions/
+settings/
+*.jar
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+desktop.ini

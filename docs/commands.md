@@ -1,0 +1,74 @@
+# Doombo mining and gems
+
+Run `doombo help` for syntax. Install and testing notes are in the [README](../README.md).
+
+## Elemental pile farming
+
+Refresh the map in the Doombo relay importer when new areas open. The scanner reads that snapshot, skips today's logged pickups, and checks live prompts. A preview can open and leave choices and cache requirements. It never equips gear, casts, consumes items or collects.
+
+| Command | Effect |
+|---|---|
+| `doombo gems preview all scan 5 buffs potions` | Check up to five candidates per element and simulate available boosts. |
+| `doombo gems survey all scan 10 buffs` | Temporarily lower resistances, check up to ten unmeasured locations per element, restore equipment and rank reachable piles. No pickups or casts. |
+| `doombo gems run all 5 each 1 reserve 50 buffs` | Spend at most five adventures, one per element, leaving at least 50. Allow resistance skills. |
+| `doombo gems run stench 3 min 60 scan 10` | Use gear only, check up to ten Stench sites and attempt up to three qualifying pickups. |
+| `doombo gems run hot 1 buffs potions` | Allow MP and one owned Hot resistance potion for a single pickup. |
+
+Replace `all` with `hot`, `cold`, `stench`, `spooky` or `sleaze`. The number after the element is a required total adventure cap for runs. Reserve defaults to zero. Each defaults to the total cap. The default scan checks at least five sites per element when available, scaling with the requested turns. Set `scan 999` to consider the entire current snapshot, which may be hundreds of requests. Known unreachable requirements are skipped. Runs can finish below the cap.
+
+Both `survey` and `run` temporarily dismiss the Exotic Parrot when equipped and minimize resistance with gear. Active effects stay on. The script checks the outfit after restoring it and before any collection. Use `preview` to leave gear alone. Surveys prioritize new locations and include cached requirements in the ranking. A survey does not recheck availability of cached rooms. Runs verify live offers before collecting.
+
+The script ranks by twice the required resistance. Two Cold tests yielded 102 sapphires at a requirement of 51. Hot and Stench yielded 88 and 84 at 44 and 42 respectively. If the requirement is still hidden, an eligible prompt provides an upper bound. For unknowns, the distance ranking hint is capped at twice that bound. A positive `min` excludes unknowns and applies to estimated yield. In all-element mode, the highest estimate wins, with fewer pickups breaking ties. Use `each 1` for one per element.
+
+The maximizer considers the Exotic Parrot. With `buffs`, the script can cast Elemental Saucesphere, Astral Shell and Scarysauce with available MP. With `potions`, it may consume at most one owned resistance item per element if needed (ice cube from Hell, charred bunting, ultraconcentrated patchouli oil, twice-burned ashes or sinful perfume). There is no shopping step. A stale site can still cost a buff. The script attempts to restore the starting familiar and outfit on exit.
+
+Every submission requires the correct element, gem, choice 1652 and pickup option. The script records the attempt before submitting, checks the exact gem inventory gain and one adventure spent, then logs the actual yield. Unverified attempts remain pending in the character's `piles.txt` ledger and are skipped until reviewed. A Date With Tomorrow blocks live runs.
+
+## Combat and farming
+
+| Example | What it does |
+|---|---|
+| `doombo burn 50 rotate 10 all` | Leave 50 adventures. Attempt up to ten fights in fully bold rooms and show all net item gains after each win. |
+| `doombo burn 50 balance 20 gems` | Favor the least-stocked Hell gem, including amethyst. Report gems only. |
+| `doombo burn 50 cold 5 doombo zone quarry` | Target the best bold match in a Cold Quarry for infernal chisels and show event drops. |
+| `doombo burn output doombo` | Save a per-character output default. Options are `quiet`, `all`, `doombo` and `gems`. A trailing output mode overrides it for one run. |
+| `doombo plan` | Show gem inventory, shop items, shortages, shards and claim status. |
+| `doombo goal cold 100` | Set the sapphire inventory target. Use `all` to set all six targets. |
+| `doombo burn 50 goals 10 doombo` | Prioritize the largest remaining gap. Stop when routed goals are met or a limit is reached. |
+| `doombo drops` | List 26 zone drops, inventory and example commands. |
+| `doombo farm veins 50 3 cold` | Collect up to three ordinary Cold veins. Expect a turn per success. |
+| `doombo farm meat 50 1` | Carve one Meat mound with 50 adventures reserved. |
+| `doombo piles cold 5` | Rank five distant piles and compare known requirements with simulated gear. |
+| `doombo inspect 573,541` | Inspect a saved POI. This sends no option selection. |
+| `doombo sea` | Preview the optional Sea adapter. Adding `turns=N` authorizes that many fights. |
+| `doombo log 2` | Summarize two session logs and show today's counted purchases. Omit 2 for today. |
+
+Use `default`, `hot`, `cold`, `stench`, `spooky` or `sleaze` as a region. With no fight limit the burn can spend down to the reserve. Rotation uses three bold letters. A named region, balance or goals accepts a two-letter fallback. A specific zone request prioritizes that drop and accepts fewer matches. The filters affect Doombo's own reporting. KoLmafia still prints its usual combat messages. The event filter uses known item ID ranges and may need updates for later releases.
+
+The ordinary vein and mound commands verify a matching live form, the recorded one-adventure label, option 1, state and reward. They journal attempted locations for the current day and ascension. An ambiguous result stops the run. Other locations can be searched by name, for example `doombo sober demon` or `doombo cold tub`. The search prints at most 50 matches. Use `doombo scan` for counts.
+
+## Mining
+
+Run `doombo mine` for a live price, inventory, daily counter and wall inspection. This does not buy or dig. The saved map comes from the Doombo relay importer. Refresh it if too many walls have already been opened.
+
+| Command | Effect |
+|---|---|
+| `doombo mine cap 5` | Set the per-character paid pick limit, 0 through 10. Five is the default. Zero disables purchases. |
+| `doombo mine run 0 0 5` | Dig up to five times with owned picks only. |
+| `doombo mine run 0 0 1 cold` | Pick a wall adjacent to a saved Cold zone. The new room can have a different element. |
+| `doombo mine run 1000000 3000000 5` | Allow up to 1M per pick and 3M total for this invocation, with at most five digs. |
+| `doombo bolds` | List combat rooms matching all three initials. |
+| `doombo gems` | Summarize the saved map, resistance and combat options by region. |
+| `doombo gems cold` | Simulate gear for one element without changing outfits. Also accepts hot, spooky, stench or sleaze. |
+
+## Spending rules
+
+The full syntax is `doombo mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION]`. Run `doombo update` for recently opened room IDs. The script skips those rooms, recent logged submissions and walls previously submitted by the script. A server reply that shows no shard and no clear stale-wall explanation ends the run. Check the printed response before trying another wall.
+
+Use whole numbers without commas. The two Meat limits and dig count apply per invocation. The daily count survives ascension and uses the larger of today's recognized Uncle P purchases in the KoLmafia session log and the script's dated reservations. An interrupted purchase can count against the limit. Purchased picks count even if the intended wall goes stale. Existing picks and bonus drops count only when used toward the dig limit.
+
+The run uses inventory first, then checks discount pants, Five Finger Discount and sale coupons. It can buy one coupon at a time when cheaper than the saving. Append `jelly` or `toast` to authorize purchasing and consuming the corresponding discount item when economical and capacity allows. This uses spleen or fullness. Without either flag, the script leaves organ capacity alone. All purchased supplies count against the total. Existing supplies can be consumed without adding a Meat charge.
+
+The shop quote is checked immediately before ordering one pick. Avoid simultaneous shopping or other scripts. KoL does not provide an atomic quote lock. A changed price may leave a consumed coupon or jelly without a purchase. The script attempts to restore pants on exit, checks inventory after digs, and stops on ambiguous results. It never submits a Helletite donation. Hold shards until after ascension.
+
+Resistance projections are simulations. The farthest pile is a scouting target, with no guarantee of availability or sufficient resistance. The gem and bold reports do not adventure or collect.

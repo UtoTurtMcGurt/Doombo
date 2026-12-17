@@ -1,0 +1,122 @@
+int used=0;
+int gems=0;
+int rubies=0;
+int emeralds=0;
+int oil=1;
+int oil_bonus=0;
+int wearing=0;
+void lower_pile_res(string mode){wearing=-1;}
+int pending_el=0;
+int reward=0;
+int pile_res(int el){return wearing==el ? (el==4?42+oil_bonus:51) : 1;}
+int pile_projection(int el){return el==4?42:51;}
+void pile_equip(int el){wearing=el;}
+boolean sim_handling_choice(){return pending_el!=0;}
+int sim_last_choice(){return pending_el==0?0:1652;}
+int sim_my_adventures(){return 579-used;}
+int sim_total_turns_played(){return used;}
+int sim_my_hp(){return 99999;}
+int [item] sim_get_inventory(){
+ int [item] stock;
+ stock[to_item(12418)]=gems;
+ stock[to_item(12480)]=used;
+ stock[$item[seal tooth]]=used;
+ return stock;
+}
+int cash=20000000;
+int picks=0;
+int shards=0;
+int bought=0;
+int tickets=1;
+boolean black=false;
+item worn=$item[none];
+boolean sim_cli_execute(string cmd){return true;}
+int sim_item_amount(item it){
+ if(it==to_item(12419))return emeralds;
+ if(it==to_item(12488))return oil;
+ if(it==to_item(12417))return rubies;
+ if(it==to_item(12418))return gems;
+ if(it==to_item(12480))return used;
+ if(it==to_item(12415))return picks;
+ if(it==to_item(12463))return shards;
+ if(it==$item[designer sweatpants])return 1;
+ if(it==$item[post-holiday sale coupon])return tickets;
+ return 0;
+}
+int sim_my_meat(){return cash;}
+boolean sim_have_skill(skill sk){return true;}
+int sim_have_effect(effect ef){return ef==$effect[Black Day] && black ? 1:0;}
+boolean sim_can_interact(){return true;}
+int sim_mall_price(item it){return 100;}
+int sim_buy(int n,item it,int cap){cash-=100;tickets+=1;return 1;}
+boolean sim_use(int n,item it){
+ if(it==to_item(12488)){oil-=1;oil_bonus=9;return true;}
+ tickets-=1;black=true;return true;
+}
+boolean sim_can_equip(item it){return true;}
+boolean sim_equip(slot sl,item it){worn=it;return true;}
+item sim_equipped_item(slot sl){return worn;}
+string wall;
+string [int] sim_session_logs(int days){
+ string [int] log;
+ log[0]="crimbo26.php?action=digchoice&pos=227,-40\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n"+
+    "crimbo26.php?action=digchoice&pos=339,-641&page=1\nPreference lastEncounter changed\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n";
+ return log;
+}
+string sim_visit_url(string url,boolean post){
+ if(url=="crimbo26.php?action=leave"){pending_el=0;return "";}
+ if(post && url=="choice.php?pwd&whichchoice=1652&option=1"){
+    if(pending_el==0 || pending_el!=wearing)abort("Unexpected pile request");
+    if(pending_el==4)emeralds+=reward; else if(pending_el==3)gems+=reward; else rubies+=reward;
+    pending_el=0;used+=1;return "ok";
+ }
+ if(contains_text(url,"339,-641"))abort("Unexpected repeat wall");
+ if(contains_text(url,"340,-641"))abort("Unexpected opened wall");
+ if((url=="crimbo26.php?action=updates&since=50" || url=="crimbo26.php?action=updates&since=51") && !post)
+   return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[],"acchidden":[]}';
+ if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;return "";}
+ if(contains_text(url,"action=poi")&&!post){
+   if(contains_text(url,"pos=12,0") && my_ascensions()>801)return "You already experienced a bonanza today.";
+   if(contains_text(url,"pos=11,0")){
+     if(my_ascensions()>801)return "You already experienced a bonanza today.";
+     return "You found a huge vein of gems! It's a real bonanza! Adventure Again: <input name=whichchoice value=1658><input name=option value=1>Take a Bunch (1 Adventure)";
+   }
+   if(contains_text(url,"573,541"))return "A Pile of Cold Gems (requires 52 cold resistance)";
+   if(contains_text(url,"pos=500,0")){
+     if(pile_res(4)<51)return "A Pile of Stench Gems (requires 51 stench resistance)";
+     pending_el=4;reward=102;
+     return 'A Pile of Stench Gems Hell emeralds<form><input name=whichchoice value=1652><input name=option value=1><input type=submit value="Pick them Up (1)"></form>';
+   }
+   if(contains_text(url,"pos=400,0"))return "A Pile of Spooky Gems <form><input name=whichchoice value=1653><input name=option value=1>Pick them Up (1)</form>";
+   if(find(create_matcher("pos=[123]00,0",url))){
+     int el=contains_text(url,"200,0")?2:3;
+     reward=el==2?90:(contains_text(url,"100,0")?102:60);
+     string label=el==2?"Hot":"Cold";
+     if(wearing!=el)return "A Pile of "+label+" Gems (requires "+(reward/2)+" "+label+" resistance)";
+     pending_el=el;
+     return "A Pile of "+label+" Gems "+(el==2?"Hell rubies":"Hell sapphires")+'<form><input name=whichchoice value=1652><input name=option value=1><input type=submit value="Pick them Up (1)"></form>';
+   }
+   if(contains_text(url,"pos=1,0"))return '<form><input name=whichchoice value=1647><input name=option value=1><input value="Mine the Vein (1 Adventure)"></form>';
+   if(contains_text(url,"pos=2,0"))return '<form><input name=whichchoice value=1646><input name=option value=1><input value="Carve Some Out (1 Adventure)"></form>';
+   return '<form><input name=whichchoice value=1649><input name=option value=1><input value="Hand it Over (1)"></form>';
+ }
+ if(post && url=="choice.php?whichchoice=1658&option=1&pwd"){
+   if(my_ascensions()!=801)abort("Unexpected second bonanza");
+   used+=1;
+   return "You take 1,000 gems. You acquire 1,000 Hell emeralds";
+ }
+ if(post && url=="choice.php?pwd&whichchoice=1647&option=1"){used+=1;gems+=5;return "ok";}
+ if(post && url=="choice.php?pwd&whichchoice=1646&option=1"){used+=1;cash+=1000;return "ok";}
+ int price=(10000+1000*bought)*(black?80:90);
+ if (contains_text(url,"action=digchoice")) wall=url;
+ if (starts_with(url,"crimbo26.php?action=digchoice")) return picks==0?"Road Closed You have no Crimbonium pickaxes":'Road Closed <form><input name=whichchoice value=1650><input name=option value=1><input value="Dig through the crystal"></form>';
+ if (url=="shop.php?whichshop=unclep")return '<tr rel="1761"><td>Crimbonium pickaxe</td><td>'+price+' Meat</td></tr>';
+ if (post && contains_text(url,"whichrow=1761")){cash-=price;bought+=1;picks+=1;black=false;return "bought";}
+ if (post && url=="choice.php?pwd&whichchoice=1650&option=1"){
+   if(contains_text(wall,"pos=6,0"))return "Unknown result pwd=neverprintthis";
+   if(contains_text(wall,"pos=7,0"))return "That wall is already open.";
+   shards+=1;picks-=1;return "dug";
+ }
+ abort("Unexpected request "+url);
+ return "";
+}
