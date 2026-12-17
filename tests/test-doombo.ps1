@@ -10,7 +10,7 @@ try {
     Copy-Item $source scripts/doombo.ash
     Copy-Item "$PSScriptRoot/doombo/Offline.java" .
     $script = Get-Content $source -Raw
-    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory') {
+    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory','last_monster','get_locket_monsters') {
         $script = $script -replace ("\b"+$fn+"\("),("sim_"+$fn+"(")
     }
     $script=$script.Replace('get_property("_lastCombatWon").to_boolean()', 'true').Replace('session_logs(', 'sim_session_logs(')
@@ -29,6 +29,8 @@ try {
         '888448 fight fee 5 The_Spooky_Quarry Gem_Vein'
         '888449 fight fre 6 The_Sleaze_Quarry -'
         '1610170 fight mpa 3 The_Mid-Winter_Permafrost_Abattoir Pile_of_Cold_Gems'
+        '1606171 fight ngj 3 The_Nippy_Glacier_Jail -'
+        '899115 fight qzz 4 The_Stinky_Vault -'
         '1155344 fight erf 3 The_Frozen_Vault -'
         '888544 fight icy 3 The_Chilly_Igloo Pile_of_Cold_Gems'
         '888644 fight hot 2 The_Hot_Igloo Pile_of_Hot_Gems'
@@ -38,7 +40,10 @@ try {
         '888594 fight icy 3 The_Collected_Igloo Pile_of_Cold_Gems'
         '888595 fight fre 3 The_Cold_Quarry Gem_Vein'
     )
-    888450..888459 | ForEach-Object { $rows += "$_ dig - 0 Next_to_The_Cold_Quarry -" }
+    # Bonanza veins from the mocked feed: 12,0 is a far(ther) diamond room, 11,0 a nearer hot room.
+    $rows += '888456 fight dvq 1 The_Default_Vault -'
+    $rows += '888455 fight hrq 2 The_Hot_Quarry -'
+    888450..888459 | Where-Object { $_ -notin 888455,888456 } | ForEach-Object { $rows += "$_ dig - 0 Next_to_The_Cold_Quarry -" }
     $rows.Replace(' ',"`t").Replace('_',' ') | Set-Content "${prefix}_b_0.txt" -Encoding ascii
     "0`tb,1,$($rows.Count),fixture" | Set-Content "${prefix}_current.txt" -Encoding ascii
     "-1`t100" | Set-Content "${prefix}_veins.txt" -Encoding ascii
@@ -51,6 +56,8 @@ try {
         'status'='Already claimed this ascension'
         'check'='BLOCKED - the daily bonanza limit is active'
         'gems inspect 573,541'='No choice submitted. Adventures 579 -> 579'
+        'gems inspect 573,538'='573,538 The Nippy Glacier Jail: pile collected '
+        'inspect 3,0'='3,0: no point of interest in the saved map'
         'burn 578 rotate 4 all'='seal tooth +1'
         'burn 50 cold 2 doombo zone quarry'='infernal chisel +2'
         'burn 50 balance 1 gems'='gems totals: Hell sapphire +2'
@@ -78,6 +85,12 @@ try {
         'gems preview stench potions'='Best 500,0 requires 51'
         'gems run stench 1 potions'='Hell emerald +102'
         'drunk:burn 50 cold 1'='Stopped for encounter, rollover or character state'
+        'locket'='Registered 24/26'
+        'locket:burn 50 cold 1 doombo'='Locket stored: F Fleshpile'
+        'locket:locket'='Registered 25/26'
+        'locket:burn 50 cold 1 gems'='Burn: 1 confirmed fights'
+        'locket:burn 50 locket 3 doombo'='Locket stored: Q Quisling Souls'
+        'locket:burn 49 locket'='All 26 labyrinth demons are registered.'
     }
     $commands = @($tests.Keys)
     $lines = java -cp $jarPath Offline.java @commands
@@ -90,7 +103,15 @@ try {
     foreach ($key in $commands) {
         $out=[string]$results[$key]
         if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
-            ($key -match '^gems inspect' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
+            ($key -eq 'update' -and ($out.IndexOf('NEW 12,0  batch 101  diamond') -lt 0 -or $out.IndexOf('NEW 12,0') -gt $out.IndexOf('NEW 11,0  batch 101  hot'))) -or
+            ($key -eq 'gems inspect 573,538' -and !$out.Contains(', +102 gems. Nothing to inspect.')) -or
+            ($key -eq 'gems inspect 573,541' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
+            ($key -notmatch '^locket:' -and $out.Contains('Wearing Combat Lover')) -or
+            ($key -eq 'locket' -and (!$out.Contains('not owned') -or !$out.Contains('Missing Q Quisling Souls: nearest 7,8'))) -or
+            ($key -eq 'locket:burn 50 cold 1 doombo' -and (!$out.Contains('Wearing Combat Lover''s locket for F Fleshpile.') -or !$out.Contains('Gear restored after locket fights.'))) -or
+            ($key -eq 'locket:locket' -and (!$out.Contains('Missing Q Quisling Souls') -or $out.Contains('Missing F'))) -or
+            ($key -eq 'locket:burn 50 cold 1 gems' -and $out.Contains('Wearing')) -or
+            ($key -eq 'locket:burn 50 locket 3 doombo' -and (!$out.Contains('Burn: 1 confirmed fights') -or !$out.Contains('No saved room covers the remaining demons.'))) -or
             ($key -match '^burn 50 cold 2 doombo zone quarry$' -and !$out.Contains('cold 3/3 bold at 151,0')) -or
             ($key -eq 'burn 578 rotate 4 all' -and !$out.Contains('cold 3/3 bold at 300,200')) -or
             ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
