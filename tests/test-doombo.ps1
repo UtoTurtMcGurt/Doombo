@@ -32,6 +32,10 @@ try {
         '1606171 fight ngj 3 The_Nippy_Glacier_Jail -'
         '899115 fight qzz 4 The_Stinky_Vault -'
         '1155344 fight erf 3 The_Frozen_Vault -'
+        '895128 fight zzz 2 The_Hot_Vault -'
+        '895129 dig - 0 Next_to_The_Hot_Vault -'
+        '895130 dig - 0 Next_to_The_Hot_Vault -'
+        '896462 dig - 0 Next_to_The_Hot_Vault -'
         '888544 fight icy 3 The_Chilly_Igloo Pile_of_Cold_Gems'
         '888644 fight hot 2 The_Hot_Igloo Pile_of_Hot_Gems'
         '888744 fight ice 3 The_Icy_Igloo Pile_of_Cold_Gems'
@@ -74,6 +78,8 @@ try {
         'mine run 800000 800000 1'='Unverified dig. Stopping'
         'mine run 2000000 1680000 5 cold'='1 confirmed digs, 1 picks bought, 800000 Meat charged'
         'mine run 2000000 6000000 6'='3 confirmed digs, 3 picks bought'
+        'mine cap 10'='Daily paid pick cap: 10'
+        'mine run 2000000 9000000 3 hot adjacent'='Cluster follow-up at 20,6 after rare at 20,5.'
         'gems survey all scan 4'='Survey complete. Outfit restored. No pickups. Adventures 579 -> 579'
         'gems preview all scan 4'='Best 100,0 requires 51'
         'gems run cold 1 reserve 579'='Already at adventure reserve'
@@ -114,6 +120,8 @@ try {
             ($key -eq 'locket:burn 50 locket 3 doombo' -and (!$out.Contains('Burn: 1 confirmed fights') -or !$out.Contains('No saved room covers the remaining demons.'))) -or
             ($key -match '^burn 50 cold 2 doombo zone quarry$' -and !$out.Contains('cold 3/3 bold at 151,0')) -or
             ($key -eq 'burn 578 rotate 4 all' -and !$out.Contains('cold 3/3 bold at 300,200')) -or
+            ($key -match 'adjacent' -and (!$out.Contains('Dig 2 at 20,6') -or !$out.Contains('Dig 3 at 21,5'))) -or
+            ($key -match '^mine run' -and $key -notmatch 'adjacent' -and $out.Contains('Cluster')) -or
             ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
             ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
             ($key -match 'each 1' -and (!$out.Contains('Hell ruby +90') -or !$out.Contains('Hell sapphire +60'))) -or

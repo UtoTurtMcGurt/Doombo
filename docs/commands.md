@@ -57,6 +57,7 @@ Run `doombo mine` for a live price, inventory, daily counter and wall inspection
 | `doombo mine run 0 0 5` | Dig up to five times with owned picks only. |
 | `doombo mine run 0 0 1 cold` | Pick a wall adjacent to a saved Cold zone. The new room can have a different element. |
 | `doombo mine run 1000000 3000000 5` | Allow up to 1M per pick and 3M total for this invocation, with at most five digs. |
+| `doombo mine run 1000000 3000000 5 adjacent` | Same limits, but after a rare outcome (+10 or +110 picks, 66+ Helletite, or a proclamation, grimoire, crown, scepter or jigsaw piece) dig the neighbouring saved walls first. Players report rares cluster; this is unconfirmed. Follow-ups are logged in `clusters.txt`. |
 | `doombo bolds` | List combat rooms matching all three initials. |
 | `doombo gems` | Summarize the saved map, resistance and combat options by region. |
 | `doombo gems cold` | Simulate gear for one element without changing outfits. Also accepts hot, spooky, stench or sleaze. |
