@@ -1556,6 +1556,7 @@ void help_doombo() {
     print("Set inventory targets: goal REGION|all COUNT. Regions: default hot cold stench spooky sleaze.");
     print("Burn: burn RESERVE REGION|rotate|balance|goals [MAX_FIGHTS] [quiet|all|doombo|gems] [zone NAME]");
     print("Save verbosity: burn output quiet|all|doombo|gems. Rotate uses 3/3 rooms. Goals stops at targets.");
+    print("Mimic: mimic reports eggs and the bank; burn ... mimic lays eggs of demons the bank still needs; mimic donate donates them via c2t_megg.");
     print("Locket: locket shows registered demons. Burns wear an owned locket while a room has unregistered demons; burn RESERVE locket [MAX] routes to them.");
     print("Farm: farm veins|meat RESERVE MAX_VISITS [REGION]. Inspect other POIs first. Search by name with doombo NAME.");
     print("Bonanza: update, check, bonanza list. Only bonanza collects.");
@@ -1649,6 +1650,102 @@ void locket_report(string [int] meta) {
     print("Report only. No turns spent. Fill with doombo burn RESERVE locket [MAX_FIGHTS].");
 }
 
+// ---- Chest Mimic eggs ----
+// Laying an egg is a combat skill (7494): Chest Mimic active, 50 familiar
+// experience, 11 eggs a day. Donations go through the third-party c2t_megg
+// script (3 a day). The bank shows only which monsters are unlocked (100
+// donations); c2t_megg saves that list to data/c2t_megg_maxlist.txt.
+// LIVE-ONLY BEGIN
+boolean mimic_owned() { return have_familiar($familiar[Chest Mimic]); }
+int mimic_exp() { return $familiar[Chest Mimic].experience; }
+familiar active_familiar() { return my_familiar(); }
+boolean switch_familiar(familiar f) { return use_familiar(f) && my_familiar() == f; }
+// LIVE-ONLY END
+
+boolean labyrinth_demon(int id) { return id >= 2554 && id <= 2580; }
+string mimic_label(int id) { return id == 2580 ? "1-Horned Demon" : demon_label(id - 2554); }
+
+// mimicEggMonsters is "id:count,id:count" for the eggs held.
+int [int] mimic_eggs_held() {
+    int [int] held;
+    foreach i, part in split_string(get_property("mimicEggMonsters"), ",") {
+        matcher m = create_matcher("^\\s*([0-9]+):([0-9]+)\\s*$", part);
+        if (find(m)) held[to_int(group(m, 1))] = to_int(group(m, 2));
+    }
+    return held;
+}
+
+boolean [int] mimic_unlocked() {
+    boolean [int] out;
+    foreach i, line in file_to_array("c2t_megg_maxlist.txt") if (to_int(line) > 0) out[to_int(line)] = true;
+    return out;
+}
+
+// One egg per fight, only for labyrinth demons the bank still needs, and only
+// while eggs held of that demon plus today's donations stay under 3.
+boolean want_egg(int id, int [int] held, boolean [int] unlocked) {
+    return labyrinth_demon(id) && !unlocked[id] && mimic_exp() >= 50 &&
+        to_int(get_property("_mimicEggsObtained")) < 11 &&
+        held[id] + to_int(get_property("_mimicEggsDonated")) < 3;
+}
+
+void mimic_report() {
+    int [int] held = mimic_eggs_held();
+    boolean [int] unlocked = mimic_unlocked();
+    print("Chest Mimic: " + (mimic_owned() ? "owned, " + mimic_exp() + " experience (" + (mimic_exp() / 50) + " eggs' worth)" : "not owned") + ".");
+    print("Today: " + to_int(get_property("_mimicEggsObtained")) + "/11 eggs made, " + to_int(get_property("_mimicEggsDonated")) + "/3 donated.");
+    string eggs = "";
+    foreach id, n in held if (labyrinth_demon(id) && n > 0) eggs += (eggs == "" ? "" : ", ") + mimic_label(id) + " x" + n + (unlocked[id] ? " (unlocked)" : "");
+    print("Labyrinth eggs held: " + (eggs == "" ? "none" : eggs) + ".");
+    int open = 0;
+    string done = "";
+    for id from 2554 to 2580 if (unlocked[id]) { open += 1; done += (done == "" ? "" : ", ") + mimic_label(id); }
+    if (count(unlocked) == 0) print("No c2t_megg unlocked list. Run c2t_megg update (opens the bank, no donation).", "orange");
+    else print("Unlocked at the bank: " + open + "/27 labyrinth demons" + (done == "" ? "" : ": " + done) + ". From c2t_megg's list of " + count(unlocked) + ".");
+    print("Report only. Lay eggs with doombo burn RESERVE REGION [MAX] mimic; donate with doombo mimic donate.");
+}
+
+// Donate held labyrinth-demon eggs the bank still needs, through c2t_megg.
+// Journal first, verify both counters after, never retry an unverified donation.
+void mimic_donate() {
+    if (!mimic_owned()) abort("No Chest Mimic.");
+    string file = prefix() + "mimic.txt";
+    string [int] log;
+    file_to_map(file, log);
+    boolean [int] pending;
+    foreach i, entry in log {
+        matcher p = create_matcher("^pending (" + today_to_string() + ") ([0-9]+)$", entry);
+        if (find(p)) pending[to_int(group(p, 2))] = true;
+    }
+    int [int] held = mimic_eggs_held();
+    boolean [int] unlocked = mimic_unlocked();
+    int total = 0;
+    foreach id, n in held {
+        int donated = to_int(get_property("_mimicEggsDonated"));
+        if (donated >= 3) break;
+        if (!labyrinth_demon(id) || n <= 0) continue;
+        if (unlocked[id]) { print("Skipping " + mimic_label(id) + ": already unlocked at the bank."); continue; }
+        if (pending[id]) { print("Skipping " + mimic_label(id) + ": an unverified donation is pending today. Check the bank by hand.", "orange"); continue; }
+        if (to_int(to_monster("[" + id + "]")) != id) {
+            print("Skipping " + mimic_label(id) + ": KoLmafia doesn't know monster " + id + " yet, and c2t_megg would donate a random egg. Donate it by hand at the bank.", "orange");
+            continue;
+        }
+        int key = count(log);
+        log[key] = "pending " + today_to_string() + " " + id;
+        if (!map_to_file(log, file)) abort("Cannot journal donation. Nothing sent.");
+        if (!cli_execute("c2t_megg donate [" + id + "]")) abort("c2t_megg donate failed for " + mimic_label(id) + ". Is c2t_megg installed? No retry.");
+        int gave = to_int(get_property("_mimicEggsDonated")) - donated;
+        int [int] after = mimic_eggs_held();
+        int dropped = n - after[id];
+        if (gave <= 0 || gave != dropped) abort("Unverified donation of " + mimic_label(id) + " (donations +" + gave + ", eggs -" + dropped + "). No retry.");
+        log[key] = today_to_string() + " " + id + " donated " + gave;
+        if (!map_to_file(log, file)) abort("Donation confirmed but journal save failed.");
+        total += gave;
+        print("Donated " + gave + " " + mimic_label(id) + " egg" + (gave == 1 ? "" : "s") + ".");
+    }
+    print("Mimic donations: " + total + " this run, " + to_int(get_property("_mimicEggsDonated")) + "/3 today.");
+}
+
 void burn_turns(string command, string [int] meta) {
     matcher setting = create_matcher("^burn output (all|doombo|gems|quiet)$", command);
     if (find(setting)) {
@@ -1656,9 +1753,9 @@ void burn_turns(string command, string [int] meta) {
         print("Burn output saved: " + group(setting,1));
         return;
     }
-    matcher args = create_matcher("^burn ([0-9]{1,5}) (cold|hot|spooky|stench|sleaze|default|rotate|balance|goals|locket)(?: ([1-9][0-9]{0,4}))?(?: (all|doombo|gems|quiet))?(?: zone ([a-z-]+))?$", command);
+    matcher args = create_matcher("^burn ([0-9]{1,5}) (cold|hot|spooky|stench|sleaze|default|rotate|balance|goals|locket)(?: ([1-9][0-9]{0,4}))?(?: (all|doombo|gems|quiet))?(?: zone ([a-z-]+))?(?: (mimic))?$", command);
     if (!find(args)) {
-        print("doombo burn RESERVE REGION|rotate|balance|goals|locket [MAX_FIGHTS] [all|doombo|gems|quiet] [zone QUARRY]");
+        print("doombo burn RESERVE REGION|rotate|balance|goals|locket [MAX_FIGHTS] [all|doombo|gems|quiet] [zone QUARRY] [mimic]");
         print("Example: doombo burn 50 cold 3 leaves at least 50 adventures and attempts up to 3 fights.");
         return;
     }
@@ -1671,6 +1768,11 @@ void burn_turns(string command, string [int] meta) {
     if (output == "") output = get_property("doomboBurnOutput");
     if (!find(create_matcher("^(all|doombo|gems)$", output))) output = "quiet";
     string zone = group(args,5);
+    boolean mimic = group(args,6) == "mimic";
+    if (mimic && !mimic_owned()) abort("No Chest Mimic.");
+    boolean [int] egg_unlocked = mimic_unlocked();
+    familiar saved_familiar = active_familiar();
+    int eggs_laid = 0;
     int [int] scores;
     int [int] targets;
     string [int] codes;
@@ -1716,6 +1818,7 @@ void burn_turns(string command, string [int] meta) {
         route[0] = 1;
     }
     boolean checkpointed = false;
+    if (mimic && saved_familiar != $familiar[Chest Mimic] && !switch_familiar($familiar[Chest Mimic])) abort("Could not switch to the Chest Mimic.");
     if (count(route) == 0) abort("No matching combat rooms. Check the zone and saved map.");
     int completed = 0;
     int start = my_adventures();
@@ -1769,7 +1872,18 @@ void burn_turns(string command, string [int] meta) {
                 string macro = "abort hppercentbelow 25; abort pastround 15; ";
                 if (have_skill(to_skill(4034)) && my_mp() >= mp_cost(to_skill(4034)) + 30) macro += "skill 4034; ";
                 if (have_skill(to_skill(4012))) macro += "while !mpbelow " + max(1, mp_cost(to_skill(4012)) + 30) + "; skill 4012; endwhile; ";
+                int foe = to_int(last_monster());
+                int [int] held = mimic_eggs_held();
+                boolean egg = mimic && want_egg(foe, held, egg_unlocked);
+                if (egg) macro = "abort hppercentbelow 25; skill 7494; " + macro;
                 page = run_combat(macro + "attack; repeat");
+                if (egg) {
+                    int [int] now_held = mimic_eggs_held();
+                    if (now_held[foe] > held[foe]) {
+                        eggs_laid += 1;
+                        print("Mimic egg: " + mimic_label(foe) + " (now holding " + now_held[foe] + ").");
+                    } else print("Mimic egg for " + mimic_label(foe) + " not confirmed. Check mimicEggMonsters.", "orange");
+                }
             }
             if (locket_worn() && count(journal) < 26) record_locket(page, journal);
             if (!burn_idle() || !get_property("_lastCombatWon").to_boolean() || get_property("_lastCombatLost").to_boolean())
@@ -1789,6 +1903,10 @@ void burn_turns(string command, string [int] meta) {
             if (completed % 10 == 0) print(completed + " fights. Adventures left: " + my_adventures());
         }
     } finally {
+        if (mimic) {
+            if (active_familiar() != saved_familiar && !switch_familiar(saved_familiar)) print("Restore familiar manually: " + saved_familiar, "red");
+            print("Mimic eggs laid: " + eggs_laid + ". Familiar: " + active_familiar() + ".");
+        }
         if (checkpointed) {
             if (cli_execute("outfit checkpoint")) print("Gear restored after locket fights.");
             else print("Check gear: locket checkpoint restore failed.", "red");
@@ -1853,6 +1971,8 @@ void main(string command) {
     }
     if (command == "" || command == "status") claim_status();
     if (command == "rares") rare_inventory();
+    if (command == "mimic") { mimic_report(); return; }
+    if (command == "mimic donate") { mimic_donate(); return; }
     string [int] manifest;
     if (!file_to_map(prefix() + "current.txt", manifest) || manifest[0] == "") {
         if (starts_with(command, "sea ")) abort("Import the Doombo map before Sea burns.");

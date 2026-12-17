@@ -74,6 +74,18 @@ The shop quote is checked immediately before ordering one pick. Avoid simultaneo
 
 Resistance projections are simulations. The farthest pile is a scouting target, with no guarantee of availability or sufficient resistance. The gem and bold reports do not adventure or collect.
 
+## Locket and Chest Mimic
+
+| Command | Effect |
+|---|---|
+| `doombo locket` | Registered labyrinth demons out of 26, and the nearest saved room for each missing one. No turns. |
+| `doombo burn 50 locket 10` | Fight in the rooms that cover the most missing demons, wearing the Combat Lover's locket. Ordinary burns also wear an owned locket while the room has unregistered demons. |
+| `doombo mimic` | Chest Mimic experience, eggs made (of 11) and donated (of 3) today, labyrinth eggs held, and which demons are already unlocked at the bank. No turns. |
+| `doombo burn 50 cold 5 mimic` | Burn with the Chest Mimic and lay one egg per fight against labyrinth demons the bank still needs, while eggs held of that demon plus today's donations stay under 3. Restores the starting familiar. |
+| `doombo mimic donate` | Donate held labyrinth-demon eggs the bank still needs, up to 3 a day, through `c2t_megg donate`. |
+
+Donations use the third-party c2t_megg script, which must be installed. Its list of unlocked monsters (`data/c2t_megg_maxlist.txt`) is refreshed whenever you open the Mimic DNA Bank or run `c2t_megg update`. Doombo journals each donation in `mimic.txt` before calling it, checks that the donation counter and the egg count moved together, and never retries an unverified donation. Eggs of other monsters are never donated. A demon KoLmafia can't identify by id (the 1-Horned Demon in r29527) is skipped, because c2t_megg would donate a random egg instead; donate those by hand.
+
 ## Game mechanics Doombo relies on
 
 These come from player reports in the event channel and the KoL wiki. Treat the unconfirmed ones as working assumptions.
