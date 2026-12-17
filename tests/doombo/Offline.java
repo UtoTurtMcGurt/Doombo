@@ -2,6 +2,7 @@ import java.io.File;
 import java.util.HashMap;
 import net.sourceforge.kolmafia.*;
 import net.sourceforge.kolmafia.textui.*;
+import net.sourceforge.kolmafia.preferences.Preferences;
 
 class Offline {
     public static void main(String[] commands) throws Exception {
@@ -14,11 +15,14 @@ class Offline {
             if (!parser.getDiagnostics().isEmpty()) throw new Error(parser.getDiagnostics().toString());
             for (String command : commands) {
                 if (command.equals("check")) KoLCharacter.setAscensions(802);
+                boolean drunk = command.startsWith("drunk:");
+                Preferences.setBoolean("simOverdrunk", drunk);
+                String run = drunk ? command.substring(6) : command;
                 KoLmafia.forceContinue();
                 var script = new AshRuntime();
                 if (!script.validate(new File("scripts/test.ash"), null)) throw new Error("Invalid test script");
                 System.out.println("TEST " + command);
-                script.execute("main", new Object[]{command});
+                script.execute("main", new Object[]{run});
             }
         } catch (Throwable error) {
             error.printStackTrace();

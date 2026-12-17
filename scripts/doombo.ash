@@ -831,9 +831,15 @@ void scout(string command, string [int] meta) {
     abort("Room missing from saved map.");
 }
 
-boolean burn_idle() {
+// No open encounter. Labyrinth POIs (piles, veins, mounds) also work while overdrunk.
+boolean encounter_idle() {
     return current_round() == 0 && !handling_choice() && !in_multi_fight() && !choice_follows_fight()
-        && have_effect($effect[Beaten Up]) == 0 && my_inebriety() <= inebriety_limit();
+        && have_effect($effect[Beaten Up]) == 0;
+}
+
+// Combat zones additionally need the character to be able to adventure.
+boolean burn_idle() {
+    return encounter_idle() && my_inebriety() <= inebriety_limit();
 }
 
 boolean track_drop(item it, string output) {
@@ -920,7 +926,7 @@ int pile_buffs(int el, int need, boolean cast_now) {
 
 void pile_guard(string leg, int adv, int meat) {
     string pref = get_property("choiceAdventure1652");
-    if (!burn_idle() || leg != leg_key() || my_adventures()!=adv || my_meat()!=meat ||
+    if (!encounter_idle() || leg != leg_key() || my_adventures()!=adv || my_meat()!=meat ||
         (pref != "" && pref != "0")) abort("Pile run stopped. Check state, resources and choice 1652 automation.");
 }
 
@@ -1025,7 +1031,8 @@ void run_piles(string command,string [int] meta) {
             int el = r.element_id;
             if (id<0 || id>=1333*1333 || el<2 || el>6 || r.state!="fight" ||
                 (mode!="all" && mode!=regions[el]) || to_lower_case(r.poi)!="pile of "+regions[el]+" gems") continue;
-            if (starts_with(journal[id],today_to_string()+" ") || starts_with(journal[id],"pending ")) continue;
+            // Piles are once per player, ever. Any journal entry, old or pending, means done.
+            if (journal contains id) continue;
             ids[el,count(ids[el])] = id;
         }
     }
@@ -1188,7 +1195,7 @@ void run_piles(string command,string [int] meta) {
             string receipt=visit_url("choice.php?pwd&whichchoice=1652&option=1",true);
             if (!cli_execute("refresh status")) abort("Cannot verify pickup. No retry.");
             int delta=item_amount(gem)-stock;
-            if (delta<=0 || before-my_adventures()!=1 || !burn_idle() || leg!=leg_key() || my_meat()!=meat)
+            if (delta<=0 || before-my_adventures()!=1 || !encounter_idle() || leg!=leg_key() || my_meat()!=meat)
                 abort("Unverified pickup at "+xy+". No retry. "+excerpt(receipt));
             done[el]+=1;
             total+=1;
@@ -1249,10 +1256,11 @@ void harvest(string command, string [int] meta) {
                 if (done >= limit || my_adventures() <= reserve) return;
                 if (id < 0 || id >= 1333 * 1333 || r.state != "fight" || r.poi != poi || !(regions contains r.element_id)) continue;
                 if (region != "" && region != regions[r.element_id]) continue;
-                if (visited[id] == leg) continue;
+                // Veins and mounds are once per player, ever. Skip any earlier attempt.
+                if (visited contains id) continue;
                 protect_rollover();
                 string pref = get_property("choiceAdventure" + choice);
-                if (!burn_idle() || leg != leg_key() || (pref != "" && pref != "0")) abort("Check current encounter or choice automation.");
+                if (!encounter_idle() || leg != leg_key() || (pref != "" && pref != "0")) abort("Check current encounter or choice automation.");
                 int before = my_adventures();
                 int meat = my_meat();
                 int [item] old = loot_snapshot("gems");
@@ -1263,7 +1271,7 @@ void harvest(string command, string [int] meta) {
                 if (!harvest_form(page, choice, label)) {
                     if (handling_choice()) visit_url("crimbo26.php?action=leave", false);
                     print("Skipped " + xy + " " + excerpt(page), "orange");
-                    if (++stale >= 4 || !burn_idle() || page == "") return;
+                    if (++stale >= 4 || !encounter_idle() || page == "") return;
                     continue;
                 }
                 visited[id] = leg;
@@ -1283,7 +1291,7 @@ void harvest(string command, string [int] meta) {
                     }
                     result = drop_line(rewards);
                 }
-                if (!burn_idle() || leg_key() != leg || my_adventures() != before - 1 || delta <= 0) {
+                if (!encounter_idle() || leg_key() != leg || my_adventures() != before - 1 || delta <= 0) {
                     print("Unverified result at " + xy + ". No retry. " + excerpt(response), "orange");
                     return;
                 }
@@ -1318,7 +1326,8 @@ void plan(string command) {
     print("Ascension " + my_ascensions() + ", " + my_adventures() + " adventures. " +
         item_amount(to_item(12415)) + " picks, " + item_amount(to_item(12463)) + " shards held. No donations.");
     if (have_effect($effect[A Date With Tomorrow]) > 0) print("Rollover protected. Turn spending disabled.", "orange");
-    if (!burn_idle()) print("Finish your encounter or check character state before farming.", "orange");
+    if (!encounter_idle()) print("Finish your encounter or check character state before farming.", "orange");
+    else if (!burn_idle()) print("Overdrunk: combat burns are off. Piles, veins and mounds still work.", "orange");
     claim_status();
     int need = 0;
     foreach el, name in regions {

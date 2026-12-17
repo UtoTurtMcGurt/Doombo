@@ -16,6 +16,7 @@ int sim_last_choice(){return pending_el==0?0:1652;}
 int sim_my_adventures(){return 579-used;}
 int sim_total_turns_played(){return used;}
 int sim_my_hp(){return 99999;}
+int sim_my_inebriety(){return get_property("simOverdrunk")=="true" ? inebriety_limit()+1 : 0;}
 int [item] sim_get_inventory(){
  int [item] stock;
  stock[to_item(12418)]=gems;
@@ -71,6 +72,8 @@ string sim_visit_url(string url,boolean post){
     pending_el=0;used+=1;return "ok";
  }
  if(contains_text(url,"339,-641"))abort("Unexpected repeat wall");
+ if(contains_text(url,"pos=150,0"))abort("Unexpected collected pile");
+ if(contains_text(url,"pos=151,0"))abort("Unexpected used vein");
  if(contains_text(url,"340,-641"))abort("Unexpected opened wall");
  if((url=="crimbo26.php?action=updates&since=50" || url=="crimbo26.php?action=updates&since=51") && !post)
    return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[],"acchidden":[]}';
