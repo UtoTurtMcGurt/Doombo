@@ -73,3 +73,13 @@ The run uses inventory first, then checks discount pants, Five Finger Discount a
 The shop quote is checked immediately before ordering one pick. Avoid simultaneous shopping or other scripts. KoL does not provide an atomic quote lock. A changed price may leave a consumed coupon or jelly without a purchase. The script attempts to restore pants on exit, checks inventory after digs, and stops on ambiguous results. It never submits a Helletite donation. Hold shards until after ascension.
 
 Resistance projections are simulations. The farthest pile is a scouting target, with no guarantee of availability or sufficient resistance. The gem and bold reports do not adventure or collect.
+
+## Game mechanics Doombo relies on
+
+These come from player reports in the event channel and the KoL wiki. Treat the unconfirmed ones as working assumptions.
+
+- **Second bonanza after ascending.** The giant vein bonanza is once per day per ascension, so you can collect again after ascending the same day. Doombo keys its claim record by day and ascension count, so `doombo bonanza` already allows the second claim.
+- **Abuela's chrysalis takes all your Helletite** the moment you click it, with no confirmation prompt. Doombo never visits it. Contribute by hand only when you mean to hand over everything.
+- **Combat gem drops scale with distance** from the centre: roughly 26% near it and 48–100% far out. Burns and the `gems` report pick the farthest room among those with the same bold score. Event item drops appear to decay per item type the more you farm them, but nobody has measured it yet.
+- **Pick price.** Uncle P charges `(1,000,000 + 100,000 × x) × (1 − D/100)` Meat, where `x` is the number of picks bought so far and `D` is your total discount. `x` resets at rollover and on ascension. Discounts stack as coupon + Travoltan trousers or designer sweatpants + **one** of sleaze jelly or sleaze toast; jelly and toast do not stack with each other.
+- **A name change starts fresh state.** Doombo's per-character files are named `data/doombo26_<name>_*.txt` from your character name in lowercase. After a rename, rename those files to the new name to keep your map, claims, journals and purchase history.

@@ -41,6 +41,7 @@ int sim_item_amount(item it){
  if(it==to_item(12415))return picks;
  if(it==to_item(12463))return shards;
  if(it==$item[designer sweatpants])return 1;
+ if(it==to_item(10893))return get_property("simLocket")=="true" ? 1 : 0;
  if(it==$item[post-holiday sale coupon])return tickets;
  return 0;
 }
@@ -58,10 +59,20 @@ boolean sim_can_equip(item it){return true;}
 boolean sim_equip(slot sl,item it){worn=it;return true;}
 item sim_equipped_item(slot sl){return worn;}
 string wall;
+string last_adv="";
+// 7,8 is the only fixture room with q (Quisling Souls); every other burn fights f (Fleshpile).
+monster sim_last_monster(){return contains_text(last_adv,"pos=7,8") ? to_monster(2570) : to_monster(2559);}
+// Mafia's in-memory list: everything except F (Fleshpile) and Q (Quisling Souls).
+boolean [monster] sim_get_locket_monsters(){
+ boolean [monster] m;
+ for i from 0 to 25 if(i!=5 && i!=16) m[to_monster(2554+i)]=true;
+ return m;
+}
 string [int] sim_session_logs(int days){
  string [int] log;
  log[0]="crimbo26.php?action=digchoice&pos=227,-40\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n"+
-    "crimbo26.php?action=digchoice&pos=339,-641&page=1\nPreference lastEncounter changed\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n";
+    "crimbo26.php?action=digchoice&pos=339,-641&page=1\nPreference lastEncounter changed\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n"+
+    "crimbo26.php?action=poi&pos=573,538&page=1\nEncounter: A Pile of Cold Gems\nTook choice 1652/1: Pick them Up (1)\nchoice.php?pwd&whichchoice=1652&option=1\nYou acquire Hell sapphire (102)\n";
  return log;
 }
 string sim_visit_url(string url,boolean post){
@@ -73,14 +84,14 @@ string sim_visit_url(string url,boolean post){
  }
  if(contains_text(url,"339,-641"))abort("Unexpected repeat wall");
  if(contains_text(url,"pos=150,0"))abort("Unexpected collected pile");
- if(contains_text(url,"pos=151,0"))abort("Unexpected used vein");
+ if(contains_text(url,"action=poi&pos=151,0"))abort("Unexpected used vein");
  if(contains_text(url,"340,-641"))abort("Unexpected opened wall");
  if((url=="crimbo26.php?action=updates&since=50" || url=="crimbo26.php?action=updates&since=51") && !post)
    return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[],"acchidden":[]}';
- if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;return "";}
+ if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;last_adv=url;return worn==to_item(10893) ? "You win the fight. As the fight ends, a photo of your foe appears inside it." : "";}
  if(contains_text(url,"action=poi")&&!post){
-   if(contains_text(url,"pos=12,0") && my_ascensions()>801)return "You already experienced a bonanza today.";
-   if(contains_text(url,"pos=11,0")){
+   if(contains_text(url,"pos=11,0") && my_ascensions()>801)return "You already experienced a bonanza today.";
+   if(contains_text(url,"pos=12,0")){
      if(my_ascensions()>801)return "You already experienced a bonanza today.";
      return "You found a huge vein of gems! It's a real bonanza! Adventure Again: <input name=whichchoice value=1658><input name=option value=1>Take a Bunch (1 Adventure)";
    }

@@ -64,6 +64,35 @@ void seed_veins(int [int] feed) {
     if (seen != total) abort("Snapshot size mismatch.");
 }
 
+// Region (element_id) of each wanted room in the saved snapshot. Missing rooms stay absent.
+int [int] snapshot_regions(boolean [int] wanted) {
+    int [int] found;
+    string [int] manifest;
+    if (count(wanted) == 0 || !file_to_map(prefix() + "current.txt", manifest) || manifest[0] == "") return found;
+    string [int] meta = split_string(manifest[0], ",");
+    if (count(meta) != 4) return found;
+    room [int] rooms;
+    for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) return found;
+        foreach id in wanted
+            if ((rooms contains id) && rooms[id].state == "fight" && rooms[id].element_id > 0) found[id] = rooms[id].element_id;
+    }
+    return found;
+}
+
+// Within a batch: diamond (Default region) first, unknown region next, elemental last.
+int vein_region_rank(int [int] region, int id) {
+    if (!(region contains id)) return 1;
+    return region[id] == 1 ? 0 : 2;
+}
+
+int vein_distance_squared(int id) {
+    int x = id % 1333 - 666;
+    int y = id / 1333 - 666;
+    return x * x + y * y;
+}
+
 void filter_ids(string json, string field, boolean [int] excluded) {
     matcher m = create_matcher('"' + field + '" *: *\\[([0-9, ]*)\\]', json);
     if (!find(m)) abort("Missing or invalid " + field + " list. Cursor unchanged.");
@@ -257,12 +286,23 @@ void update_veins(boolean inspect, boolean collect) {
         }
         hits[count(hits)] = id;
     }
+    // Fresh veins are bigger, so newest batch stays the primary key. Within a
+    // batch prefer diamonds, then distance. The feed row has no element, so
+    // the region comes from the saved snapshot when the room is in it.
+    boolean [int] wanted;
+    foreach rank, id in hits wanted[id] = true;
+    int [int] region = snapshot_regions(wanted);
+    string [int] vein_gem = {2:"hot", 3:"cold", 4:"stench", 5:"spooky", 6:"sleaze"};
     sort hits by -feed[-2 - value];
+    sort hits by -vein_distance_squared(value);
+    sort hits by vein_region_rank(region, value);
     sort hits by -feed[value];
     print((count(fresh) - hidden) + " new candidates, " + hidden + " new spent/hidden. " + count(hits) + " tracked candidates. Gem counts unknown.");
     foreach rank, id in hits {
         if (rank >= 20 && !fresh[id]) continue;
-        print((fresh[id] ? "NEW " : "Seen ") + (id % 1333 - 666) + "," + (id / 1333 - 666) + "  batch " + feed[id]);
+        print((fresh[id] ? "NEW " : "Seen ") + (id % 1333 - 666) + "," + (id / 1333 - 666) + "  batch " + feed[id] +
+            "  " + ((region contains id) ? (region[id] == 1 ? "diamond" : vein_gem[region[id]]) : "region unknown") +
+            "  distance " + round(vein_distance_squared(id) ** 0.5));
     }
     if (more) print("More pages remain. Repeat the command to continue.", "orange");
     else if (inspect) check_eligibility(hits, collect);
@@ -769,6 +809,16 @@ int map_distance_squared(int id) {
     return x * x + y * y;
 }
 
+// Combat gem drop chance rises with distance from the centre (about 26% near it,
+// 48-100% far out), so among equally bold rooms prefer the farther one. A
+// Restaurant zone only breaks an exact distance tie.
+boolean farther_room(int id, string zone, int other, string other_zone) {
+    int d = map_distance_squared(id);
+    int od = map_distance_squared(other);
+    if (d != od) return d > od;
+    return ends_with(zone, "Restaurant") && !ends_with(other_zone, "Restaurant");
+}
+
 void gem_report(string command, string [int] meta) {
     string [int] names = {1:"Default", 2:"Hot", 3:"Cold", 4:"Stench", 5:"Spooky", 6:"Sleaze"};
     int [int] bold;
@@ -777,6 +827,8 @@ void gem_report(string command, string [int] meta) {
     int [int] tub;
     int [int] targets;
     int [int] piles;
+    string [int] bold_zone;
+    string [int] fallback_zone;
     room [int] rooms;
     for part from 0 to (to_int(meta[2]) - 1) / 5000 {
         clear(rooms);
@@ -785,10 +837,16 @@ void gem_report(string command, string [int] meta) {
             if (r.state != "fight") continue;
             int region = r.element_id;
             int matches = bold_count(r.code);
-            if (matches == 2 && (!(fallback contains region) || ends_with(r.zone, "Restaurant"))) fallback[region] = id;
+            if (matches == 2 && (!(fallback contains region) || farther_room(id, r.zone, fallback[region], fallback_zone[region]))) {
+                fallback[region] = id;
+                fallback_zone[region] = r.zone;
+            }
             if (matches == 3) {
                 targets[region] += 1;
-                if (!(bold contains region) || ends_with(r.zone, "Restaurant")) bold[region] = id;
+                if (!(bold contains region) || farther_room(id, r.zone, bold[region], bold_zone[region])) {
+                    bold[region] = id;
+                    bold_zone[region] = r.zone;
+                }
                 if (command == "bolds") print(names[region] + " " + map_xy(id) + " " + r.code + " " + r.zone);
             }
             if (r.poi == "Pile of " + names[region] + " Gems") {
@@ -856,6 +914,43 @@ void pile_hint(int id, string el, string html) {
     }
 }
 
+// Manual pickups from recent session logs. Records the gem count from the receipt.
+void pile_history(string [int] journal) {
+    foreach i, lines in session_logs(1) {
+        matcher events = create_matcher("(?m)^crimbo26[.]php[?]action=poi&pos=(-?[0-9]+),(-?[0-9]+)|^Took choice 1652/1:|^Took choice (?!1652/1:)|^crimbo26[.]php[?]action=leave|^You acquire Hell [a-z]+ [(]([0-9]+)[)]",lines);
+        int id = -1;
+        int got = -1;
+        while (find(events)) {
+            string line = group(events,0);
+            if (contains_text(line,"action=poi")) {
+                id = (666+to_int(group(events,2)))*1333 + 666+to_int(group(events,1));
+                got = -1;
+                continue;
+            }
+            if (starts_with(line,"You acquire")) {
+                if (got >= 0 && ends_with(journal[got]," session")) journal[got] += " " + group(events,3);
+                got = -1;
+                continue;
+            }
+            got = -1;
+            if (id >= 0 && contains_text(line,"1652/1:") && (!(journal contains id) || ends_with(journal[id]," session"))) {
+                journal[id] = today_to_string() + " session";
+                got = id;
+            }
+            id = -1;
+        }
+    }
+}
+
+// Journal entries: "DATE EL REQ GEMS" (scripted), "DATE session [GEMS]" (manual), "pending LEG".
+string pile_receipt(string entry) {
+    string [int] f = split_string(entry," ");
+    if (f[0] == "pending") return "pickup started but unconfirmed";
+    string day = count(f) > 0 && length(f[0]) == 8 ? substring(f[0],0,4)+"-"+substring(f[0],4,6)+"-"+substring(f[0],6,8) : f[0];
+    string gems = f[1] == "session" ? (count(f) > 2 ? f[2] : "") : (count(f) > 3 ? f[3] : "");
+    return "collected " + day + (gems != "" ? ", +" + gems + " gems" : "");
+}
+
 void scout(string command, string [int] meta) {
     matcher pos = create_matcher("^(gems inspect|inspect) (-?[0-9]{1,3}), *(-?[0-9]{1,3})$", command);
     if (!find(pos)) abort("Usage: doombo inspect 573,541");
@@ -869,7 +964,14 @@ void scout(string command, string [int] meta) {
         if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
         if (!(rooms contains id)) continue;
         room r = rooms[id];
-        if (r.state != "fight" || r.poi == "-") abort("No saved point of interest at this location.");
+        if (r.state != "fight" || r.poi == "-") {
+            string [int] journal;
+            file_to_map(prefix()+"piles.txt",journal);
+            pile_history(journal);
+            if (journal contains id) print(map_xy(id) + " " + r.zone + ": pile " + pile_receipt(journal[id]) + ". Nothing to inspect.");
+            else print(map_xy(id) + ": no point of interest in the saved map. Reimport the map if one has appeared.");
+            return;
+        }
         if (group(pos,1) == "gems inspect" && !starts_with(r.poi, "Pile of ")) abort("No saved gem pile here.");
         if (handling_choice() || current_round() != 0 || in_multi_fight() || choice_follows_fight()) abort("Finish the current encounter first.");
         print(map_xy(id) + " " + r.zone + " - " + r.poi);
@@ -1015,22 +1117,6 @@ int pile_gate(string page, int el) {
 }
 
 // Include manual pickups and pre-journal experiments, but never count a GET alone.
-void pile_history(string [int] journal) {
-    foreach i, lines in session_logs(1) {
-        matcher events = create_matcher("(?m)^crimbo26[.]php[?]action=poi&pos=(-?[0-9]+),(-?[0-9]+)|^Took choice 1652/1:|^Took choice (?!1652/1:)|^crimbo26[.]php[?]action=leave",lines);
-        int id = -1;
-        while (find(events)) {
-            if (contains_text(group(events,0),"action=poi")) {
-                id = (666+to_int(group(events,2)))*1333 + 666+to_int(group(events,1));
-                continue;
-            }
-            if (id >= 0 && contains_text(group(events,0),"1652/1:") && !(journal contains id))
-                journal[id] = today_to_string() + " session";
-            id = -1;
-        }
-    }
-}
-
 int pile_score(pile_target p) {
     // A hidden requirement cannot exceed resistance at the lowest successful inspection.
     if (p.req > 0) return p.req * 2;
@@ -1470,10 +1556,97 @@ void help_doombo() {
     print("Set inventory targets: goal REGION|all COUNT. Regions: default hot cold stench spooky sleaze.");
     print("Burn: burn RESERVE REGION|rotate|balance|goals [MAX_FIGHTS] [quiet|all|doombo|gems] [zone NAME]");
     print("Save verbosity: burn output quiet|all|doombo|gems. Rotate uses 3/3 rooms. Goals stops at targets.");
+    print("Locket: locket shows registered demons. Burns wear an owned locket while a room has unregistered demons; burn RESERVE locket [MAX] routes to them.");
     print("Farm: farm veins|meat RESERVE MAX_VISITS [REGION]. Inspect other POIs first. Search by name with doombo NAME.");
     print("Bonanza: update, check, bonanza list. Only bonanza collects.");
     print("Sea adapter: sea [rotate|balance|REGION] [OUTPUT] turns=N. Bare sea is a preview.");
     print("Mining: mine, mine cap 0-10, mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION] [adjacent]");
+}
+
+// ---- Combat Lover's locket ----
+// Room codes are three letters; each letter is one labyrinth demon. KoLmafia
+// numbers them 2554 (a, Anti-Angel) to 2579 (z, Zippergut) in letter order.
+string LETTERS = "abcdefghijklmnopqrstuvwxyz";
+int demon_index(string letter) { return index_of(LETTERS, letter); }
+monster demon(int i) { return to_monster(2554 + i); }
+string demon_label(int i) { return to_upper_case(substring(LETTERS, i, i + 1)) + " " + demon(i); }
+
+item locket_item() { return to_item(10893); }
+boolean locket_worn() {
+    foreach sl in $slots[acc1, acc2, acc3] if (equipped_item(sl) == locket_item()) return true;
+    return false;
+}
+boolean locket_owned() { return item_amount(locket_item()) > 0 || locket_worn(); }
+
+// Per-character journal, letter index -> "DATE stored|already|refused|mafia".
+// Mafia only knows the locket after reading the reminisce page, so this never
+// shrinks when get_locket_monsters() returns fewer.
+string [int] locket_journal() {
+    string file = prefix() + "locket.txt";
+    string [int] journal;
+    file_to_map(file, journal);
+    boolean changed = false;
+    foreach m in get_locket_monsters() {
+        int i = to_int(m) - 2554;
+        if (i >= 0 && i < 26 && !(journal contains i)) { journal[i] = today_to_string() + " mafia"; changed = true; }
+    }
+    if (changed && !map_to_file(journal, file)) print("Could not save locket journal.", "orange");
+    return journal;
+}
+
+// Demons in this room code that still need registering (deduplicated).
+boolean [int] locket_needed(string code, string [int] journal) {
+    boolean [int] need;
+    if (length(code) != 3) return need;
+    for k from 0 to 2 {
+        int i = demon_index(substring(to_lower_case(code), k, k + 1));
+        if (i >= 0 && !(journal contains i)) need[i] = true;
+    }
+    return need;
+}
+
+// Read the end-of-combat text. Returns true when something was recorded.
+boolean record_locket(string page, string [int] journal) {
+    int i = to_int(last_monster()) - 2554;
+    if (i < 0 || i > 25) return false;
+    string status = contains_text(page, "a photo of your foe appears inside it") ? "stored" :
+        contains_text(page, "Light glints off of your locket") ? "already" :
+        contains_text(page, "would be too painful") ? "refused" : "";
+    if (status == "") {
+        print("Locket: no locket message after " + demon_label(i) + ". Not recorded.", "orange");
+        return false;
+    }
+    journal[i] = today_to_string() + " " + status;
+    if (!map_to_file(journal, prefix() + "locket.txt")) abort("Locket result seen but journal save failed.");
+    print("Locket " + status + ": " + demon_label(i));
+    return true;
+}
+
+void locket_report(string [int] meta) {
+    string [int] journal = locket_journal();
+    int stored = 0;
+    foreach i, v in journal if (!ends_with(v, " refused")) stored += 1;
+    print("Combat Lover's locket: " + (locket_owned() ? "owned" : "not owned") + ". Registered " + stored + "/26 labyrinth demons (Doombo journal plus Mafia's list).");
+    foreach i, v in journal if (ends_with(v, " refused")) print("Refused by the locket: " + demon_label(i));
+    if (count(journal) >= 26) { print("All 26 accounted for. Burns leave the locket alone."); return; }
+    int [int] near;
+    string [int] where;
+    room [int] rooms;
+    for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
+        foreach id, r in rooms {
+            if (id < 0 || id >= 1333 * 1333 || r.state != "fight") continue;
+            foreach i in locket_needed(r.code, journal)
+                if (!(near contains i) || map_distance_squared(id) < map_distance_squared(near[i])) {
+                    near[i] = id;
+                    where[i] = r.zone + " (" + r.code + ")";
+                }
+        }
+    }
+    for i from 0 to 25 if (!(journal contains i))
+        print("Missing " + demon_label(i) + ": " + ((near contains i) ? "nearest " + map_xy(near[i]) + " " + where[i] : "no saved room has this letter"));
+    print("Report only. No turns spent. Fill with doombo burn RESERVE locket [MAX_FIGHTS].");
 }
 
 void burn_turns(string command, string [int] meta) {
@@ -1483,9 +1656,9 @@ void burn_turns(string command, string [int] meta) {
         print("Burn output saved: " + group(setting,1));
         return;
     }
-    matcher args = create_matcher("^burn ([0-9]{1,5}) (cold|hot|spooky|stench|sleaze|default|rotate|balance|goals)(?: ([1-9][0-9]{0,4}))?(?: (all|doombo|gems|quiet))?(?: zone ([a-z-]+))?$", command);
+    matcher args = create_matcher("^burn ([0-9]{1,5}) (cold|hot|spooky|stench|sleaze|default|rotate|balance|goals|locket)(?: ([1-9][0-9]{0,4}))?(?: (all|doombo|gems|quiet))?(?: zone ([a-z-]+))?$", command);
     if (!find(args)) {
-        print("doombo burn RESERVE REGION|rotate|balance|goals [MAX_FIGHTS] [all|doombo|gems|quiet] [zone QUARRY]");
+        print("doombo burn RESERVE REGION|rotate|balance|goals|locket [MAX_FIGHTS] [all|doombo|gems|quiet] [zone QUARRY]");
         print("Example: doombo burn 50 cold 3 leaves at least 50 adventures and attempts up to 3 fights.");
         return;
     }
@@ -1500,6 +1673,16 @@ void burn_turns(string command, string [int] meta) {
     string zone = group(args,5);
     int [int] scores;
     int [int] targets;
+    string [int] codes;
+    // Locket: nearest room for each distinct code; wear the locket only while a room has unregistered demons.
+    string [int] journal = locket_journal();
+    boolean use_locket = locket_owned() && count(journal) < 26;
+    if (mode == "locket") {
+        if (count(journal) >= 26) { print("All 26 labyrinth demons are registered."); return; }
+        if (!locket_owned()) abort("No Combat Lover's locket.");
+    }
+    int [string] by_code;
+    string [int] target_zone;
     room [int] rooms;
     for part from 0 to (to_int(meta[2]) - 1) / 5000 {
         clear(rooms);
@@ -1507,13 +1690,20 @@ void burn_turns(string command, string [int] meta) {
         foreach id, r in rooms {
             int el = r.element_id;
             if (id < 0 || id >= 1333 * 1333 || r.state != "fight" || !(regions contains el)) continue;
+            if (mode == "locket") {
+                if (count(locket_needed(r.code, journal)) > 0 &&
+                    (!(by_code contains r.code) || map_distance_squared(id) < map_distance_squared(by_code[r.code]))) by_code[r.code] = id;
+                continue;
+            }
             if (mode != "rotate" && mode != "balance" && mode != "goals" && mode != regions[el]) continue;
             if (zone != "" && !ends_with(to_lower_case(r.zone), " " + zone)) continue;
             int score = bold_count(r.code);
             if (zone == "" && score < (mode == "rotate" ? 3 : 2)) continue;
-            if ((targets contains el) && (scores[el] > score || (scores[el] == score && !ends_with(r.zone, "Restaurant")))) continue;
+            if ((targets contains el) && (scores[el] > score || (scores[el] == score && !farther_room(id, r.zone, targets[el], target_zone[el])))) continue;
             scores[el] = score;
             targets[el] = id;
+            codes[el] = r.code;
+            target_zone[el] = r.zone;
         }
     }
     int [int] route;
@@ -1521,6 +1711,11 @@ void burn_turns(string command, string [int] meta) {
         print(regions[region] + " " + scores[region] + "/3 bold at " + map_xy(id));
         route[count(route)] = region;
     }
+    if (mode == "locket") {
+        if (count(by_code) == 0) abort("No saved room has the missing demons.");
+        route[0] = 1;
+    }
+    boolean checkpointed = false;
     if (count(route) == 0) abort("No matching combat rooms. Check the zone and saved map.");
     int completed = 0;
     int start = my_adventures();
@@ -1545,15 +1740,38 @@ void burn_turns(string command, string [int] meta) {
             int played = total_turns_played();
             if (mode == "balance") foreach el in targets
                 if (item_amount(to_item(12415 + el)) < item_amount(to_item(12415 + target))) target = el;
+            string code = codes[target];
             string xy = map_xy(targets[target]);
+            if (mode == "locket") {
+                // Pick the room code covering the most missing demons, nearest first.
+                code = "";
+                int best = 0;
+                foreach c, id in by_code {
+                    int n = count(locket_needed(c, journal));
+                    if (n > best || (n == best && n > 0 && map_distance_squared(id) < map_distance_squared(by_code[code]))) { best = n; code = c; }
+                }
+                if (best == 0) { print("No saved room covers the remaining demons."); break; }
+                xy = map_xy(by_code[code]);
+            }
+            if (use_locket && count(journal) < 26 && count(locket_needed(code, journal)) > 0 && !locket_worn()) {
+                if (!checkpointed) {
+                    if (!cli_execute("checkpoint")) abort("Cannot checkpoint gear before equipping the locket.");
+                    checkpointed = true;
+                }
+                if (!equip($slot[acc3], locket_item()) || !locket_worn()) abort("Could not equip the Combat Lover's locket.");
+                string names = "";
+                foreach i in locket_needed(code, journal) names += (names == "" ? "" : ", ") + demon_label(i);
+                print("Wearing Combat Lover's locket for " + names + ".");
+            }
             if (before <= reserve || !burn_idle()) break;
-            visit_url("crimbo26.php?action=adventure&pos=" + xy, false);
+            string page = visit_url("crimbo26.php?action=adventure&pos=" + xy, false);
             if (current_round() > 0) {
                 string macro = "abort hppercentbelow 25; abort pastround 15; ";
                 if (have_skill(to_skill(4034)) && my_mp() >= mp_cost(to_skill(4034)) + 30) macro += "skill 4034; ";
                 if (have_skill(to_skill(4012))) macro += "while !mpbelow " + max(1, mp_cost(to_skill(4012)) + 30) + "; skill 4012; endwhile; ";
-                run_combat(macro + "attack; repeat");
+                page = run_combat(macro + "attack; repeat");
             }
+            if (locket_worn() && count(journal) < 26) record_locket(page, journal);
             if (!burn_idle() || !get_property("_lastCombatWon").to_boolean() || get_property("_lastCombatLost").to_boolean())
                 abort("Combat not confirmed at " + xy + ". Check the relay browser.");
             if (total_turns_played() != played + 1 || my_adventures() < reserve)
@@ -1566,11 +1784,15 @@ void burn_turns(string command, string [int] meta) {
                 totals[it] += gained[it];
             }
             prior = now;
-            if (output != "quiet") print("#" + completed + " " + regions[target] + " " + xy + " " +
+            if (output != "quiet") print("#" + completed + " " + (mode == "locket" ? "locket" : regions[target]) + " " + xy + " " +
                 get_property("lastEncounter") + " - " + drop_line(gained));
             if (completed % 10 == 0) print(completed + " fights. Adventures left: " + my_adventures());
         }
     } finally {
+        if (checkpointed) {
+            if (cli_execute("outfit checkpoint")) print("Gear restored after locket fights.");
+            else print("Check gear: locket checkpoint restore failed.", "red");
+        }
         print("Burn: " + completed + " confirmed fights. Adventures " + start + " -> " + my_adventures());
         print(filter + " totals: " + drop_line(totals));
         if (output == "quiet") print("Pickaxes gained: " + (item_amount(to_item(12415)) - initial_picks));
@@ -1661,6 +1883,7 @@ void main(string command) {
         return;
     }
     if (command == "piles" || starts_with(command, "piles ")) { piles(command, meta); return; }
+    if (command == "locket") { locket_report(meta); return; }
     if (command == "bonanza list") command = "giant vein of gems";
     int [string] counts;
     room [int] rooms;
