@@ -657,7 +657,7 @@ boolean dig_wall(mining_run run, string xy, boolean [string] tried) {
         mine_guard(run);
         if (item_amount(to_item(12415)) != picks || my_meat() != meat)
             abort("Resources changed without a shard. Check inventory before continuing.");
-        if (find(create_matcher("(?i)already (?:dug|open|excavated)|no (?:longer a |more )?wall|guard tower", mine_text(response))))
+        if (find(create_matcher("(?i)already (?:dug|open|excavated|broke through)|no (?:longer a |more )?wall|guard tower", mine_text(response))))
             return false;
         print("Unverified dig. Stopping. Use mine run 0 0 1 to try a different wall with an owned pick.", "orange");
         return true;
