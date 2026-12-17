@@ -170,6 +170,8 @@ string sim_visit_url(string url,boolean post){
  if (post && url=="choice.php?pwd&whichchoice=1650&option=1"){
    if(contains_text(wall,"pos=6,0"))return "Unknown result pwd=neverprintthis";
    if(contains_text(wall,"pos=7,0"))return "That wall is already open.";
+   // Live wording, 2026-12-17: another player opened the wall after the map import.
+   if(contains_text(wall,"pos=9,0"))return "Results: Somebody already broke through there. Adventure Again: Back to the Endless Hell Labyrinth";
    if(contains_text(wall,"pos=20,5")){shards+=1;picks+=10;return "dug. You find a stash of Crimbonium pickaxes!";}
    shards+=1;picks-=1;return "dug";
  }

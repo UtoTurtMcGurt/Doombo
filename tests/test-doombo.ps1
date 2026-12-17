@@ -141,6 +141,7 @@ try {
             ($key -eq 'mimic:mimic' -and !$out.Contains('F Fleshpile x2, 1-Horned Demon x4')) -or
             ($key -eq 'mimic:mimic donate' -and (!$out.Contains('Donated 2 F Fleshpile eggs.') -or !$out.Contains('Skipping 1-Horned Demon: KoLmafia doesn''t know monster 2580'))) -or
             ($key -eq 'mimic+again:mimic donate' -and !$out.Contains('Skipping F Fleshpile: an unverified donation is pending')) -or
+            ($key -eq 'mine run 2000000 6000000 6' -and !$out.Contains('Somebody already broke through there')) -or
             ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
             ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
             ($key -match 'each 1' -and (!$out.Contains('Hell ruby +90') -or !$out.Contains('Hell sapphire +60'))) -or
