@@ -10,7 +10,7 @@ try {
     Copy-Item $source scripts/doombo.ash
     Copy-Item "$PSScriptRoot/doombo/Offline.java" .
     $script = Get-Content $source -Raw
-    foreach ($fn in 'visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory') {
+    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory') {
         $script = $script -replace ("\b"+$fn+"\("),("sim_"+$fn+"(")
     }
     $script=$script.Replace('get_property("_lastCombatWon").to_boolean()', 'true').Replace('session_logs(', 'sim_session_logs(')
@@ -34,11 +34,16 @@ try {
         '888744 fight ice 3 The_Icy_Igloo Pile_of_Cold_Gems'
         '888844 fight bad 5 The_Wrong_Igloo Pile_of_Spooky_Gems'
         '888944 fight gas 4 The_Stinky_Igloo Pile_of_Stench_Gems'
+        '888594 fight icy 3 The_Collected_Igloo Pile_of_Cold_Gems'
+        '888595 fight fre 3 The_Cold_Quarry Gem_Vein'
     )
     888450..888459 | ForEach-Object { $rows += "$_ dig - 0 Next_to_The_Cold_Quarry -" }
     $rows.Replace(' ',"`t").Replace('_',' ') | Set-Content "${prefix}_b_0.txt" -Encoding ascii
     "0`tb,1,$($rows.Count),fixture" | Set-Content "${prefix}_current.txt" -Encoding ascii
     "-1`t100" | Set-Content "${prefix}_veins.txt" -Encoding ascii
+    # Collected on an earlier day: once-ever POIs must never be visited again.
+    "888594`t20261201 3 8 16" | Set-Content "${prefix}_piles.txt" -Encoding ascii
+    "888595`t20261201/800" | Set-Content "${prefix}_harvest.txt" -Encoding ascii
     $tests=[ordered]@{
         'update'='2 new candidates'
         'bonanza'='Collected 1,000 Hell emerald'
@@ -53,8 +58,9 @@ try {
         'sea rotate doombo turns=2'='Burn: 2 confirmed fights. Adventures 579 -> 577'
         'sea turns=0'='Saved fixture'
         'farm veins 50 1 cold'='1 confirmed visits, +5 gems'
+        'farm veins 50 2 cold'='0 confirmed visits, +0 gems'
         'farm veins 50 1 spooky'='0 confirmed visits, +0 gems'
-        'farm meat 50 1'='1 confirmed visits, +1000 Meat'
+        'drunk:farm meat 50 1'='1 confirmed visits, +1000 Meat'
         'mine run 799999 2000000 2'='0 confirmed digs, 0 picks bought'
         'mine run 800000 800000 1'='Unverified dig. Stopping'
         'mine run 2000000 1680000 5 cold'='1 confirmed digs, 1 picks bought, 800000 Meat charged'
@@ -63,12 +69,13 @@ try {
         'gems preview all scan 4'='Best 100,0 requires 51'
         'gems run cold 1 reserve 579'='Already at adventure reserve'
         'gems run all 5 min 103'='No targets'
-        'gems run cold 1'='100,0 +102 Hell sapphire'
+        'drunk:gems run cold 1'='100,0 +102 Hell sapphire'
         'gems run all 3 each 1'='Piles: 2 confirmed'
         'gems run cold 2'='No targets'
         'gems run stench 1'='No targets'
         'gems preview stench potions'='Best 500,0 requires 51'
         'gems run stench 1 potions'='Hell emerald +102'
+        'drunk:burn 50 cold 1'='Stopped for encounter, rollover or character state'
     }
     $commands = @($tests.Keys)
     $lines = java -cp $jarPath Offline.java @commands

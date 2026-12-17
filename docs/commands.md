@@ -22,7 +22,7 @@ The script ranks by twice the required resistance. Two Cold tests yielded 102 sa
 
 The maximizer considers the Exotic Parrot. With `buffs`, the script can cast Elemental Saucesphere, Astral Shell and Scarysauce with available MP. With `potions`, it may consume at most one owned resistance item per element if needed (ice cube from Hell, charred bunting, ultraconcentrated patchouli oil, twice-burned ashes or sinful perfume). There is no shopping step. A stale site can still cost a buff. The script attempts to restore the starting familiar and outfit on exit.
 
-Every submission requires the correct element, gem, choice 1652 and pickup option. The script records the attempt before submitting, checks the exact gem inventory gain and one adventure spent, then logs the actual yield. Unverified attempts remain pending in the character's `piles.txt` ledger and are skipped until reviewed. A Date With Tomorrow blocks live runs.
+Every submission requires the correct element, gem, choice 1652 and pickup option. The script records the attempt before submitting, checks the exact gem inventory gain and one adventure spent, then logs the actual yield. Unverified attempts remain pending in the character's `piles.txt` ledger and are skipped until reviewed. Piles are once per player, ever, so any pile in the ledger (from any day or ascension) is never visited again. Pile runs work while overdrunk, which makes them a good pre-ascension use of leftover adventures. A Date With Tomorrow blocks live runs.
 
 ## Combat and farming
 
@@ -45,7 +45,7 @@ Every submission requires the correct element, gem, choice 1652 and pickup optio
 
 Use `default`, `hot`, `cold`, `stench`, `spooky` or `sleaze` as a region. With no fight limit the burn can spend down to the reserve. Rotation uses three bold letters. A named region, balance or goals accepts a two-letter fallback. A specific zone request prioritizes that drop and accepts fewer matches. The filters affect Doombo's own reporting. KoLmafia still prints its usual combat messages. The event filter uses known item ID ranges and may need updates for later releases.
 
-The ordinary vein and mound commands verify a matching live form, the recorded one-adventure label, option 1, state and reward. They journal attempted locations for the current day and ascension. An ambiguous result stops the run. Other locations can be searched by name, for example `doombo sober demon` or `doombo cold tub`. The search prints at most 50 matches. Use `doombo scan` for counts.
+The ordinary vein and mound commands verify a matching live form, the recorded one-adventure label, option 1, state and reward. Veins and mounds are once per player, ever: any location in the character's `harvest.txt` journal is skipped on every later day and ascension. Like piles, they can be collected while overdrunk; combat burns cannot. An ambiguous result stops the run. Other locations can be searched by name, for example `doombo sober demon` or `doombo cold tub`. The search prints at most 50 matches. Use `doombo scan` for counts.
 
 ## Mining
 
