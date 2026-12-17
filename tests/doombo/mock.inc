@@ -31,7 +31,39 @@ int bought=0;
 int tickets=1;
 boolean black=false;
 item worn=$item[none];
-boolean sim_cli_execute(string cmd){return true;}
+string held_eggs(int add, int take, int id){
+ // Rewrites mimicEggMonsters with one egg added to (or eggs taken from) monster id.
+ int [int] held;
+ foreach i,part in split_string(get_property("mimicEggMonsters"),","){
+   matcher m=create_matcher("^([0-9]+):([0-9]+)$",part);
+   if(find(m))held[to_int(group(m,1))]=to_int(group(m,2));
+ }
+ held[id]+=add-take;
+ string out="";
+ foreach k,n in held if(n>0)out+=(out==""?"":",")+k+":"+n;
+ set_property("mimicEggMonsters",out);
+ return out;
+}
+boolean sim_cli_execute(string cmd){
+ matcher d=create_matcher("^c2t_megg donate \\[([0-9]+)\\]$",cmd);
+ if(find(d)){
+   if(get_property("simNoop")=="true")return true;
+   int id=to_int(group(d,1));
+   matcher m=create_matcher("(?:^|,)"+id+":([0-9]+)",get_property("mimicEggMonsters"));
+   int have=find(m)?to_int(group(m,1)):0;
+   int n=min(have,3-to_int(get_property("_mimicEggsDonated")));
+   held_eggs(0,n,id);
+   set_property("_mimicEggsDonated",to_int(get_property("_mimicEggsDonated"))+n);
+ }
+ return true;
+}
+familiar fam=$familiar[none];
+boolean mimic_owned(){return get_property("simMimic")=="true";}
+int mimic_exp(){return to_int(get_property("simMimicExp"));}
+familiar active_familiar(){return fam;}
+boolean switch_familiar(familiar f){fam=f;return true;}
+boolean in_fight=false;
+int sim_current_round(){return in_fight?1:0;}
 int sim_item_amount(item it){
  if(it==to_item(12419))return emeralds;
  if(it==to_item(12488))return oil;
@@ -63,6 +95,15 @@ string last_adv="";
 // 7,8 is the only fixture room with q (Quisling Souls); every other burn fights f (Fleshpile).
 monster sim_last_monster(){return contains_text(last_adv,"pos=7,8") ? to_monster(2570) : to_monster(2559);}
 // Mafia's in-memory list: everything except F (Fleshpile) and Q (Quisling Souls).
+string sim_run_combat(string macro){
+ in_fight=false;
+ if(contains_text(macro,"skill 7494")){
+   held_eggs(1,0,to_int(sim_last_monster()));
+   set_property("_mimicEggsObtained",to_int(get_property("_mimicEggsObtained"))+1);
+   set_property("simMimicExp",to_int(get_property("simMimicExp"))-50);
+ }
+ return worn==to_item(10893) ? "a photo of your foe appears inside it" : "You win the fight.";
+}
 boolean [monster] sim_get_locket_monsters(){
  boolean [monster] m;
  for i from 0 to 25 if(i!=5 && i!=16) m[to_monster(2554+i)]=true;
@@ -88,7 +129,7 @@ string sim_visit_url(string url,boolean post){
  if(contains_text(url,"340,-641"))abort("Unexpected opened wall");
  if((url=="crimbo26.php?action=updates&since=50" || url=="crimbo26.php?action=updates&since=51") && !post)
    return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[],"acchidden":[]}';
- if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;last_adv=url;return worn==to_item(10893) ? "You win the fight. As the fight ends, a photo of your foe appears inside it." : "";}
+ if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;last_adv=url;in_fight=get_property("simMimic")=="true";return worn==to_item(10893) ? "You win the fight. As the fight ends, a photo of your foe appears inside it." : "";}
  if(contains_text(url,"action=poi")&&!post){
    if(contains_text(url,"pos=11,0") && my_ascensions()>801)return "You already experienced a bonanza today.";
    if(contains_text(url,"pos=12,0")){

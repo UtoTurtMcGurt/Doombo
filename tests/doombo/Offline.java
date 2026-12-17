@@ -13,13 +13,21 @@ class Offline {
             var parser = new Parser(new File("scripts/doombo.ash"), new HashMap<>());
             parser.parse();
             if (!parser.getDiagnostics().isEmpty()) throw new Error(parser.getDiagnostics().toString());
+            // Mimic state at the start: one unholy diver egg and four 1-Horned Demon eggs, 4/11 made.
+            Preferences.setString("mimicEggMonsters", "745:1,2580:4");
+            Preferences.setString("_mimicEggsObtained", "4");
+            Preferences.setString("_mimicEggsDonated", "0");
+            Preferences.setString("simMimicExp", "200");
             for (String command : commands) {
                 if (command.equals("check")) KoLCharacter.setAscensions(802);
-                boolean drunk = command.startsWith("drunk:");
-                boolean locket = command.startsWith("locket:");
-                Preferences.setBoolean("simOverdrunk", drunk);
-                Preferences.setBoolean("simLocket", locket);
-                String run = command.replaceFirst("^(drunk|locket):", "");
+                // Optional "flag+flag:" prefix sets mock state for this command only.
+                String flags = command.matches("^[a-z+]+:.*") ? command.substring(0, command.indexOf(':')) : "";
+                String run = flags.isEmpty() ? command : command.substring(flags.length() + 1);
+                var set = java.util.Arrays.asList(flags.split("\\+"));
+                Preferences.setBoolean("simOverdrunk", set.contains("drunk"));
+                Preferences.setBoolean("simLocket", set.contains("locket"));
+                Preferences.setBoolean("simMimic", set.contains("mimic"));
+                Preferences.setBoolean("simNoop", set.contains("noop"));
                 KoLmafia.forceContinue();
                 var script = new AshRuntime();
                 if (!script.validate(new File("scripts/test.ash"), null)) throw new Error("Invalid test script");

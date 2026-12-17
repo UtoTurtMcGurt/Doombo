@@ -10,12 +10,13 @@ try {
     Copy-Item $source scripts/doombo.ash
     Copy-Item "$PSScriptRoot/doombo/Offline.java" .
     $script = Get-Content $source -Raw
-    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory','last_monster','get_locket_monsters') {
+    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory','last_monster','get_locket_monsters','current_round','run_combat') {
         $script = $script -replace ("\b"+$fn+"\("),("sim_"+$fn+"(")
     }
     $script=$script.Replace('get_property("_lastCombatWon").to_boolean()', 'true').Replace('session_logs(', 'sim_session_logs(')
     $script=$script.Replace('handling_choice()', 'sim_handling_choice()').Replace('last_choice()', 'sim_last_choice()')
     $script=$script -replace '(?s)int pile_res\(int el\).*?(?=// Only these five Doombo)', ''
+    $script=$script -replace '(?s)// LIVE-ONLY BEGIN.*?// LIVE-ONLY END', ''
     $script=$script -replace '(?s)void lower_pile_res\(string mode\).*?(?=void run_piles)', ''
     $shim=Get-Content "$PSScriptRoot/doombo/mock.inc" -Raw
     $script.Replace('string prefix()', $shim + "`nstring prefix()") | Set-Content scripts/test.ash -Encoding ascii
@@ -51,6 +52,8 @@ try {
     $rows.Replace(' ',"`t").Replace('_',' ') | Set-Content "${prefix}_b_0.txt" -Encoding ascii
     "0`tb,1,$($rows.Count),fixture" | Set-Content "${prefix}_current.txt" -Encoding ascii
     "-1`t100" | Set-Content "${prefix}_veins.txt" -Encoding ascii
+    # c2t_megg's unlocked list: unholy diver and Anti-Angel (A) are at 100 donations.
+    "745`n2554" | Set-Content "data/c2t_megg_maxlist.txt" -Encoding ascii
     # Collected on an earlier day: once-ever POIs must never be visited again.
     "888594`t20261201 3 8 16" | Set-Content "${prefix}_piles.txt" -Encoding ascii
     "888595`t20261201/800" | Set-Content "${prefix}_harvest.txt" -Encoding ascii
@@ -97,6 +100,16 @@ try {
         'locket:burn 50 cold 1 gems'='Burn: 1 confirmed fights'
         'locket:burn 50 locket 3 doombo'='Locket stored: Q Quisling Souls'
         'locket:burn 49 locket'='All 26 labyrinth demons are registered.'
+        'mimic'='Chest Mimic: not owned.'
+        'burn 50 cold 1 mimic'='No Chest Mimic.'
+        'mimic:burn 50 cold 2 doombo mimic'='Mimic eggs laid: 2. Familiar: none.'
+        'mimic:mimic'='Today: 6/11 eggs made, 0/3 donated.'
+        'mimic:mimic donate'='Mimic donations: 2 this run, 2/3 today.'
+        'mimic:burn 50 cold 1 gems mimic'='Mimic eggs laid: 1.'
+        'mimic:burn 50 cold 1 quiet mimic'='Mimic eggs laid: 0.'
+        'mimic+noop:mimic donate'='Unverified donation of F Fleshpile'
+        'mimic+again:mimic donate'='Mimic donations: 0 this run, 2/3 today.'
+        'mimic donate'='No Chest Mimic.'
     }
     $commands = @($tests.Keys)
     $lines = java -cp $jarPath Offline.java @commands
@@ -122,6 +135,12 @@ try {
             ($key -eq 'burn 578 rotate 4 all' -and !$out.Contains('cold 3/3 bold at 300,200')) -or
             ($key -match 'adjacent' -and (!$out.Contains('Dig 2 at 20,6') -or !$out.Contains('Dig 3 at 21,5'))) -or
             ($key -match '^mine run' -and $key -notmatch 'adjacent' -and $out.Contains('Cluster')) -or
+            ($key -notmatch 'mimic' -and $out.Contains('Mimic egg')) -or
+            ($key -eq 'mimic' -and (!$out.Contains('Labyrinth eggs held: 1-Horned Demon x4.') -or !$out.Contains('Unlocked at the bank: 1/27 labyrinth demons: A Anti-Angel'))) -or
+            ($key -eq 'mimic:burn 50 cold 2 doombo mimic' -and (!$out.Contains('Mimic egg: F Fleshpile (now holding 1).') -or !$out.Contains('Mimic egg: F Fleshpile (now holding 2).'))) -or
+            ($key -eq 'mimic:mimic' -and !$out.Contains('F Fleshpile x2, 1-Horned Demon x4')) -or
+            ($key -eq 'mimic:mimic donate' -and (!$out.Contains('Donated 2 F Fleshpile eggs.') -or !$out.Contains('Skipping 1-Horned Demon: KoLmafia doesn''t know monster 2580'))) -or
+            ($key -eq 'mimic+again:mimic donate' -and !$out.Contains('Skipping F Fleshpile: an unverified donation is pending')) -or
             ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
             ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
             ($key -match 'each 1' -and (!$out.Contains('Hell ruby +90') -or !$out.Contains('Hell sapphire +60'))) -or
