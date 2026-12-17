@@ -84,7 +84,7 @@ string sim_visit_url(string url,boolean post){
  }
  if(contains_text(url,"339,-641"))abort("Unexpected repeat wall");
  if(contains_text(url,"pos=150,0"))abort("Unexpected collected pile");
- if(contains_text(url,"pos=151,0"))abort("Unexpected used vein");
+ if(contains_text(url,"action=poi&pos=151,0"))abort("Unexpected used vein");
  if(contains_text(url,"340,-641"))abort("Unexpected opened wall");
  if((url=="crimbo26.php?action=updates&since=50" || url=="crimbo26.php?action=updates&since=51") && !post)
    return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[],"acchidden":[]}';

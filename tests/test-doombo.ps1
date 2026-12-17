@@ -31,6 +31,7 @@ try {
         '1610170 fight mpa 3 The_Mid-Winter_Permafrost_Abattoir Pile_of_Cold_Gems'
         '1606171 fight ngj 3 The_Nippy_Glacier_Jail -'
         '899115 fight qzz 4 The_Stinky_Vault -'
+        '1155344 fight erf 3 The_Frozen_Vault -'
         '888544 fight icy 3 The_Chilly_Igloo Pile_of_Cold_Gems'
         '888644 fight hot 2 The_Hot_Igloo Pile_of_Hot_Gems'
         '888744 fight ice 3 The_Icy_Igloo Pile_of_Cold_Gems'
@@ -61,6 +62,7 @@ try {
         'burn 50 cold 2 doombo zone quarry'='infernal chisel +2'
         'burn 50 balance 1 gems'='gems totals: Hell sapphire +2'
         'burn 50 goals 2 quiet'='Burn: 2 confirmed fights'
+        'gems'='Cold: 4 all-bold rooms, try 300,200'
         'burn 579 cold 1'='Already at reserve'
         'sea rotate doombo turns=2'='Burn: 2 confirmed fights. Adventures 579 -> 577'
         'sea turns=0'='Saved fixture'
@@ -110,6 +112,8 @@ try {
             ($key -eq 'locket:locket' -and (!$out.Contains('Missing Q Quisling Souls') -or $out.Contains('Missing F'))) -or
             ($key -eq 'locket:burn 50 cold 1 gems' -and $out.Contains('Wearing')) -or
             ($key -eq 'locket:burn 50 locket 3 doombo' -and (!$out.Contains('Burn: 1 confirmed fights') -or !$out.Contains('No saved room covers the remaining demons.'))) -or
+            ($key -match '^burn 50 cold 2 doombo zone quarry$' -and !$out.Contains('cold 3/3 bold at 151,0')) -or
+            ($key -eq 'burn 578 rotate 4 all' -and !$out.Contains('cold 3/3 bold at 300,200')) -or
             ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
             ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
             ($key -match 'each 1' -and (!$out.Contains('Hell ruby +90') -or !$out.Contains('Hell sapphire +60'))) -or
