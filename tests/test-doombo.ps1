@@ -29,6 +29,7 @@ try {
         '888448 fight fee 5 The_Spooky_Quarry Gem_Vein'
         '888449 fight fre 6 The_Sleaze_Quarry -'
         '1610170 fight mpa 3 The_Mid-Winter_Permafrost_Abattoir Pile_of_Cold_Gems'
+        '1155344 fight erf 3 The_Frozen_Vault -'
         '888544 fight icy 3 The_Chilly_Igloo Pile_of_Cold_Gems'
         '888644 fight hot 2 The_Hot_Igloo Pile_of_Hot_Gems'
         '888744 fight ice 3 The_Icy_Igloo Pile_of_Cold_Gems'
@@ -54,6 +55,7 @@ try {
         'burn 50 cold 2 doombo zone quarry'='infernal chisel +2'
         'burn 50 balance 1 gems'='gems totals: Hell sapphire +2'
         'burn 50 goals 2 quiet'='Burn: 2 confirmed fights'
+        'gems'='Cold: 4 all-bold rooms, try 300,200'
         'burn 579 cold 1'='Already at reserve'
         'sea rotate doombo turns=2'='Burn: 2 confirmed fights. Adventures 579 -> 577'
         'sea turns=0'='Saved fixture'
@@ -89,6 +91,8 @@ try {
         $out=[string]$results[$key]
         if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
             ($key -match '^gems inspect' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
+            ($key -match '^burn 50 cold 2 doombo zone quarry$' -and !$out.Contains('cold 3/3 bold at 151,0')) -or
+            ($key -eq 'burn 578 rotate 4 all' -and !$out.Contains('cold 3/3 bold at 300,200')) -or
             ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
             ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
             ($key -match 'each 1' -and (!$out.Contains('Hell ruby +90') -or !$out.Contains('Hell sapphire +60'))) -or

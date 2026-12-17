@@ -709,6 +709,16 @@ int map_distance_squared(int id) {
     return x * x + y * y;
 }
 
+// Combat gem drop chance rises with distance from the centre (about 26% near it,
+// 48-100% far out), so among equally bold rooms prefer the farther one. A
+// Restaurant zone only breaks an exact distance tie.
+boolean farther_room(int id, string zone, int other, string other_zone) {
+    int d = map_distance_squared(id);
+    int od = map_distance_squared(other);
+    if (d != od) return d > od;
+    return ends_with(zone, "Restaurant") && !ends_with(other_zone, "Restaurant");
+}
+
 void gem_report(string command, string [int] meta) {
     string [int] names = {1:"Default", 2:"Hot", 3:"Cold", 4:"Stench", 5:"Spooky", 6:"Sleaze"};
     int [int] bold;
@@ -717,6 +727,8 @@ void gem_report(string command, string [int] meta) {
     int [int] tub;
     int [int] targets;
     int [int] piles;
+    string [int] bold_zone;
+    string [int] fallback_zone;
     room [int] rooms;
     for part from 0 to (to_int(meta[2]) - 1) / 5000 {
         clear(rooms);
@@ -725,10 +737,16 @@ void gem_report(string command, string [int] meta) {
             if (r.state != "fight") continue;
             int region = r.element_id;
             int matches = bold_count(r.code);
-            if (matches == 2 && (!(fallback contains region) || ends_with(r.zone, "Restaurant"))) fallback[region] = id;
+            if (matches == 2 && (!(fallback contains region) || farther_room(id, r.zone, fallback[region], fallback_zone[region]))) {
+                fallback[region] = id;
+                fallback_zone[region] = r.zone;
+            }
             if (matches == 3) {
                 targets[region] += 1;
-                if (!(bold contains region) || ends_with(r.zone, "Restaurant")) bold[region] = id;
+                if (!(bold contains region) || farther_room(id, r.zone, bold[region], bold_zone[region])) {
+                    bold[region] = id;
+                    bold_zone[region] = r.zone;
+                }
                 if (command == "bolds") print(names[region] + " " + map_xy(id) + " " + r.code + " " + r.zone);
             }
             if (r.poi == "Pile of " + names[region] + " Gems") {
@@ -1440,6 +1458,7 @@ void burn_turns(string command, string [int] meta) {
     string zone = group(args,5);
     int [int] scores;
     int [int] targets;
+    string [int] target_zone;
     room [int] rooms;
     for part from 0 to (to_int(meta[2]) - 1) / 5000 {
         clear(rooms);
@@ -1451,9 +1470,10 @@ void burn_turns(string command, string [int] meta) {
             if (zone != "" && !ends_with(to_lower_case(r.zone), " " + zone)) continue;
             int score = bold_count(r.code);
             if (zone == "" && score < (mode == "rotate" ? 3 : 2)) continue;
-            if ((targets contains el) && (scores[el] > score || (scores[el] == score && !ends_with(r.zone, "Restaurant")))) continue;
+            if ((targets contains el) && (scores[el] > score || (scores[el] == score && !farther_room(id, r.zone, targets[el], target_zone[el])))) continue;
             scores[el] = score;
             targets[el] = id;
+            target_zone[el] = r.zone;
         }
     }
     int [int] route;
