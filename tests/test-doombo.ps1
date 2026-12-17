@@ -29,6 +29,7 @@ try {
         '888448 fight fee 5 The_Spooky_Quarry Gem_Vein'
         '888449 fight fre 6 The_Sleaze_Quarry -'
         '1610170 fight mpa 3 The_Mid-Winter_Permafrost_Abattoir Pile_of_Cold_Gems'
+        '1606171 fight ngj 3 The_Nippy_Glacier_Jail -'
         '888544 fight icy 3 The_Chilly_Igloo Pile_of_Cold_Gems'
         '888644 fight hot 2 The_Hot_Igloo Pile_of_Hot_Gems'
         '888744 fight ice 3 The_Icy_Igloo Pile_of_Cold_Gems'
@@ -50,6 +51,8 @@ try {
         'status'='Already claimed this ascension'
         'check'='BLOCKED - the daily bonanza limit is active'
         'gems inspect 573,541'='No choice submitted. Adventures 579 -> 579'
+        'gems inspect 573,538'='573,538 The Nippy Glacier Jail: pile collected '
+        'inspect 3,0'='3,0: no point of interest in the saved map'
         'burn 578 rotate 4 all'='seal tooth +1'
         'burn 50 cold 2 doombo zone quarry'='infernal chisel +2'
         'burn 50 balance 1 gems'='gems totals: Hell sapphire +2'
@@ -88,7 +91,8 @@ try {
     foreach ($key in $commands) {
         $out=[string]$results[$key]
         if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
-            ($key -match '^gems inspect' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
+            ($key -eq 'gems inspect 573,538' -and !$out.Contains(', +102 gems. Nothing to inspect.')) -or
+            ($key -eq 'gems inspect 573,541' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
             ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
             ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
             ($key -match 'each 1' -and (!$out.Contains('Hell ruby +90') -or !$out.Contains('Hell sapphire +60'))) -or

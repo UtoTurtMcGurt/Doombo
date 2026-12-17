@@ -61,7 +61,8 @@ string wall;
 string [int] sim_session_logs(int days){
  string [int] log;
  log[0]="crimbo26.php?action=digchoice&pos=227,-40\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n"+
-    "crimbo26.php?action=digchoice&pos=339,-641&page=1\nPreference lastEncounter changed\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n";
+    "crimbo26.php?action=digchoice&pos=339,-641&page=1\nPreference lastEncounter changed\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n"+
+    "crimbo26.php?action=poi&pos=573,538&page=1\nEncounter: A Pile of Cold Gems\nTook choice 1652/1: Pick them Up (1)\nchoice.php?pwd&whichchoice=1652&option=1\nYou acquire Hell sapphire (102)\n";
  return log;
 }
 string sim_visit_url(string url,boolean post){
