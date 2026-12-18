@@ -219,7 +219,7 @@ void check_eligibility(int [int] hits, boolean collect) {
         if (collect && outcome == "" && (results contains attempt) && !handling_choice() && current_round() == 0) continue;
         return;
     }
-    print("No untested vein left to check. Nothing collected. Reimport the map or run doombo update after more discoveries.");
+    print("No untested vein left to check. Nothing collected. Run doombo map for newer veins.");
 }
 
 // any_gem false: collect only from veins the saved map places in the Default (diamond) region.
@@ -326,7 +326,7 @@ void update_veins(boolean inspect, boolean collect, boolean any_gem) {
             else if (!(region contains id)) unknown += 1;
         }
         if (count(diamonds) > 0) check_eligibility(diamonds, true);
-        else print("No known diamond vein. Nothing collected. " + unknown + " veins have no region yet: reimport the map to label them, or run doombo bonanza any to accept any gem.", "orange");
+        else print("No known diamond vein. Nothing collected. " + unknown + " veins have no region yet: run doombo map to label them, or run doombo bonanza any to accept any gem.", "orange");
     }
     else if (inspect) check_eligibility(hits, collect);
 }
@@ -482,7 +482,7 @@ void inspect_mine() {
     string [int] manifest;
     file_to_map(prefix() + "current.txt", manifest);
     string [int] meta = split_string(manifest[0], ",");
-    if (count(meta) != 4) print("Import a map to inspect excavation.");
+    if (count(meta) != 4) print("Run doombo map to inspect excavation.");
     else if (get_property("choiceAdventure1650") != "" && get_property("choiceAdventure1650") != "0")
         print("Skipping wall inspection because choice 1650 automation is configured.", "orange");
     else {
@@ -772,7 +772,7 @@ void mine_run(string command) {
     string [int] manifest;
     file_to_map(prefix() + "current.txt", manifest);
     string [int] meta = split_string(manifest[0], ",");
-    if (count(meta) != 4 || to_int(meta[2]) <= 0) abort("Import the map before mining.");
+    if (count(meta) != 4 || to_int(meta[2]) <= 0) abort("Run doombo map before mining.");
     item original = equipped_item($slot[pants]);
     room [int] rooms;
     boolean [string] tried = tried_walls();
@@ -992,7 +992,7 @@ void scout(string command, string [int] meta) {
             file_to_map(prefix()+"piles.txt",journal);
             pile_history(journal);
             if (journal contains id) print(map_xy(id) + " " + r.zone + ": pile " + pile_receipt(journal[id]) + ". Nothing to inspect.");
-            else print(map_xy(id) + ": no point of interest in the saved map. Reimport the map if one has appeared.");
+            else print(map_xy(id) + ": no point of interest in the saved map. Run doombo map if one has appeared.");
             return;
         }
         if (group(pos,1) == "gems inspect" && !starts_with(r.poi, "Pile of ")) abort("No saved gem pile here.");
@@ -1311,7 +1311,7 @@ void run_piles(string command,string [int] meta) {
         return;
     }
     if (!spend) { print("Preview only. No pickups, gear changes or casts."); return; }
-    if (count(targets)==0) { print("No targets. Refresh the relay map or widen the scan."); return; }
+    if (count(targets)==0) { print("No targets. Run doombo map or widen the scan."); return; }
     familiar original = my_familiar();
     int total=0;
     int [item] gains;
@@ -1470,7 +1470,7 @@ void harvest(string command, string [int] meta) {
                 print(poi + " " + xy + " " + result);
             }
         }
-        print("No more saved targets. Refresh the relay map.");
+        print("No more saved targets. Run doombo map for new ones.");
     } finally {
         print(done + " confirmed visits, +" + gained + (vein ? " gems" : " Meat") + ". Adventures " + start + " -> " + my_adventures());
     }
@@ -1481,14 +1481,32 @@ int gem_goal(int el) {
     return value == "" ? 11 : max(0, to_int(value));
 }
 
+// Ascending moves gems to Hagnk's. They still count toward the goal.
+int gems_owned(int el) {
+    item gem = to_item(12415 + el);
+    return item_amount(gem) + closet_amount(gem) + storage_amount(gem);
+}
+
 int remaining(int el) {
-    return max(0, gem_goal(el) - item_amount(to_item(12415 + el)));
+    return max(0, gem_goal(el) - gems_owned(el));
+}
+
+// The four gem shop tiers of a region. KoLmafia may not know the newer items by name.
+string shop_tiers(int el) {
+    int first = 12422 + (el - 1) * 5;
+    string line = "";
+    foreach i, cost in int [int] {0:1, 1:10, 2:100, 3:1000} {
+        item it = to_item(first + i);
+        string label = it == $item[none] ? (i == 3 ? "Grimoire" : "item #" + (first + i)) : to_string(it);
+        line += (line == "" ? "" : ", ") + label + " (" + to_string(cost, "%,d") + ")";
+    }
+    return line;
 }
 
 void plan(string command) {
     matcher goal = create_matcher("^goal (all|default|hot|cold|stench|spooky|sleaze) ([0-9]{1,7})$", command);
     if (starts_with(command, "goal")) {
-        if (!find(goal)) { print("doombo goal REGION|all DESIRED_INVENTORY"); return; }
+        if (!find(goal)) { print("doombo goal REGION|all DESIRED_TOTAL"); return; }
         foreach el, name in regions if (group(goal,1) == "all" || group(goal,1) == name)
             set_property("doomboGoal_" + name, group(goal,2));
     }
@@ -1502,14 +1520,17 @@ void plan(string command) {
     foreach el, name in regions {
         item gem = to_item(12415 + el);
         int gap = remaining(el);
-        print(name + " " + gem + ": " + item_amount(gem) + "/" + gem_goal(el) + ", short " + gap +
-            ". Shop: " + to_item(12422 + (el - 1) * 5) + " (1), " + to_item(12423 + (el - 1) * 5) + " (10).");
+        string where = (closet_amount(gem) > 0 ? ", closet " + closet_amount(gem) : "") +
+            (storage_amount(gem) > 0 ? ", storage " + storage_amount(gem) : "");
+        print(name + " " + gem + ": " + gems_owned(el) + "/" + gem_goal(el) + ", short " + gap +
+            (where == "" ? "" : " (inventory " + item_amount(gem) + where + ")") + ". Shop: " + shop_tiers(el) + ".");
         if (gap > 0 && (need == 0 || gap > remaining(need))) need = el;
     }
-    if (need > 0) print("Largest gap: " + regions[need] + ". Check piles, then try doombo farm veins 50 1 " + regions[need] +
-        " or doombo burn 50 goals 10 doombo.");
-    else print("All inventory goals met.");
-    print("Goals are inventory targets. No shop orders placed. Set with doombo goal REGION|all COUNT.");
+    if (need > 0) print("Largest gap: " + regions[need] + ". Best first: doombo bonanza" +
+        (need == 1 ? "" : ", doombo gems preview " + regions[need]) +
+        ", doombo farm veins 100 5 " + regions[need] + ", then doombo burn 100 goals 10 doombo.");
+    else print("All gem goals met.");
+    print("Goals count inventory, closet and storage. No shop orders placed. Set with doombo goal REGION|all COUNT.");
 }
 
 void piles(string command, string [int] meta) {
@@ -1574,6 +1595,7 @@ void zone_drops() {
 }
 
 void help_doombo() {
+    print("Map: map downloads new rooms, walls and points of interest. map full starts over. No adventures.");
     print("Piles: gems preview|survey ELEMENT|all [scan N] or gems run ELEMENT|all MAX_TURNS [reserve N] [each N] [scan N] [min GEMS] [buffs] [potions]");
     print("Reports: status, plan, log [2], drops, rares, scan, bolds, gems [ELEMENT], piles ELEMENT [COUNT], inspect X,Y");
     print("Set inventory targets: goal REGION|all COUNT. Regions: default hot cold stench spooky sleaze.");
@@ -1970,10 +1992,295 @@ void sea_burn(string command, string [int] meta) {
     if (my_adventures() != reserve) abort("Sea burn ended off target. Check before continuing.");
 }
 
+// Raw rows of the room feed, kept so later runs fetch only changes.
+// Key -1 holds the server cursor in bits.
+record feed_row {
+    int bits;   // element | exits << 3
+    int code;   // three letters in base 26
+    int proto;  // point of interest type, 0 for none
+    int gate;   // guard tower room, 0 for none
+};
+
+string utc_stamp(int ms) {
+    int secs = ms / 1000;
+    // Civil date from days since 1970 (Gregorian, years after 2000).
+    int z = secs / 86400 + 719468;
+    int era = z / 146097;
+    int doe = z - era * 146097;
+    int yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    int doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    int mp = (5 * doy + 2) / 153;
+    int month = mp < 10 ? mp + 3 : mp - 9;
+    int year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+    int day = doy - (153 * mp + 2) / 5 + 1;
+    int clock = secs % 86400;
+    return year + "-" + to_string(month, "%02d") + "-" + to_string(day, "%02d") + "T" +
+        to_string(clock / 3600, "%02d") + ":" + to_string(clock / 60 % 60, "%02d") + ":" + to_string(clock % 60, "%02d");
+}
+
+string json_text(string raw) {
+    matcher escape = create_matcher("\\\\u([0-9a-fA-F]{4})", raw);
+    string text = raw;
+    while (find(escape)) {
+        int value = 0;
+        string hex = to_lower_case(group(escape, 1));
+        for i from 0 to 3 value = value * 16 + index_of("0123456789abcdef", char_at(hex, i));
+        text = replace_string(text, group(escape, 0), entity_decode("&#" + value + ";"));
+    }
+    return replace_all(create_matcher("\\\\(.)", text), "$1");
+}
+
+// Zone words by "ELEMENT_POSITION", each list in letter order.
+string [string, int] zone_words(string page) {
+    string [string, int] words;
+    matcher block = create_matcher("(?m)^\\s*var WORDS = (\\{.*\\});", page);
+    if (!find(block)) abort("No zone names on the Labyrinth page. Map unchanged.");
+    matcher lists = create_matcher('"([a-z]+_[123])" *: *\\[(.*?)\\]', group(block, 1));
+    while (find(lists)) {
+        string key = group(lists, 1);
+        matcher word = create_matcher('"([^"\\\\]*(?:\\\\.[^"\\\\]*)*)"', group(lists, 2));
+        while (find(word)) {
+            string text = json_text(group(word, 1));
+            words[key, count(words[key])] = to_upper_case(substring(text, 0, 1)) + substring(text, 1);
+        }
+        if (count(words[key]) != 26) abort("Unexpected zone names for " + key + ". Map unchanged.");
+    }
+    return words;
+}
+
+// Guard towers: room -> [outer tower, open]. A reply without them changes nothing.
+void read_towers(string json, int [int] outer, boolean [int] open) {
+    matcher block = create_matcher('"towers" *: *\\{([^{}]*)\\}', json);
+    if (!find(block)) return;
+    clear(outer);
+    clear(open);
+    matcher tower = create_matcher('"([0-9]+)" *: *\\[ *([0-9]+) *, *([0-9]+) *\\]', group(block, 1));
+    while (find(tower)) {
+        outer[to_int(group(tower, 1))] = to_int(group(tower, 2));
+        open[to_int(group(tower, 1))] = group(tower, 3) != "0";
+    }
+}
+
+boolean behind_tower(int gate, int [int] outer, boolean [int] open) {
+    int hops = 0;
+    while (gate != 0 && (outer contains gate) && hops < 100) {
+        if (!open[gate]) return true;
+        gate = outer[gate];
+        hops += 1;
+    }
+    return false;
+}
+
+string poi_label(int proto, int el) {
+    string kind = el == 1 ? "Default" : to_upper_case(substring(regions[el], 0, 1)) + substring(regions[el], 1);
+    if (proto == 7) return "Pile of " + kind + " Gems";
+    if (proto == 15) return kind + " Tub";
+    string [int] labels = {2:"Meat Mound", 3:"Gem Vein", 4:"Damned Elf", 5:"Sober Demon", 6:"Portals", 8:"Whiteboard",
+        9:"Cardboard Box", 13:"Giant Vein of Gems", 14:"Accursed Oven", 16:"Helletype Terminal"};
+    return labels contains proto ? labels[proto] : "POI type " + proto;
+}
+
+// Exits run north, east, south, west from the lowest bit. Whether north is the
+// row above or below is read from the rooms: neighbours must agree on a shared door.
+int north_step(feed_row [int] feed) {
+    int above = 0;
+    int below = 0;
+    foreach id, r in feed {
+        if (id < 0 || !(feed contains (id + 1333))) continue;
+        int here = r.bits / 8;
+        int next = feed[id + 1333].bits / 8;
+        if ((here / 4 % 2) == (next % 2)) above += 1;
+        if ((here % 2) == (next / 4 % 2)) below += 1;
+    }
+    return above >= below ? -1333 : 1333;
+}
+
+// Fetch every room, or just the changes since the last download, then rebuild
+// the saved map. Reads only: no adventures, collections or choices.
+void download_map(boolean full) {
+    if (current_round() != 0 || handling_choice()) {
+        print("Finish the current fight or choice before downloading the map.", "orange");
+        return;
+    }
+    string raw_file = prefix() + "feed.txt";
+    feed_row [int] feed;
+    if (!full) file_to_map(raw_file, feed);
+    int since = feed contains -1 ? max(0, feed[-1].bits - 50) : 0;
+    string page = visit_url("crimbo26.php", false);
+    string [string, int] words = zone_words(page);
+    int [int] outer;
+    boolean [int] open;
+    read_towers(page, outer, open);
+    boolean [int] used;
+    boolean listed = false;
+    boolean more = true;
+    int pages = 0;
+    int changed = 0;
+    print(since == 0 ? "Downloading the whole map." : "Downloading map changes since the last run.");
+    while (more && pages < 400) {
+        string json = visit_url("crimbo26.php?action=updates&since=" + since, false);
+        pages += 1;
+        matcher header = create_matcher('^ *[{]"seq":([0-9]+),"rooms":', json);
+        matcher tail = create_matcher(',"more":(true|false)[,}]', json);
+        if (!find(header) || !find(tail) || !find(create_matcher("[}]\\s*$", json)))
+            abort("Unexpected map response. Map unchanged.");
+        int seq = to_int(group(header, 1));
+        more = group(tail, 1) == "true";
+        if (seq < since || (more && seq == since)) abort("Unexpected map sequence. Map unchanged.");
+        string batch = substring(json, end(header), start(tail));
+        if (!starts_with(batch, "[") || !ends_with(batch, "]")) abort("Invalid map rows. Map unchanged.");
+        int expected = 0;
+        matcher opening = create_matcher("\\[[0-9]+,", batch);
+        while (find(opening)) expected += 1;
+        int parsed = 0;
+        matcher row = create_matcher('\\[([0-9]+),([0-9]+),([0-9]+),([0-9]+),(?:"[^"\\\\]*(?:\\\\.[^"\\\\]*)*"|null|0),([0-9]+|null)[,\\]]', batch);
+        while (find(row)) {
+            int id = to_int(group(row, 1));
+            if (id >= 1333 * 1333) abort("Invalid room ID. Map unchanged.");
+            feed_row r;
+            r.bits = to_int(group(row, 2));
+            r.code = to_int(group(row, 3));
+            r.proto = to_int(group(row, 4));
+            r.gate = group(row, 5) == "null" ? 0 : to_int(group(row, 5));
+            feed[id] = r;
+            parsed += 1;
+        }
+        if (parsed != expected) abort("Read " + parsed + " of " + expected + " rooms on page " + pages + ". Map unchanged.");
+        changed += parsed;
+        read_towers(json, outer, open);
+        if (contains_text(json, '"spent"') && contains_text(json, '"acchidden"')) {
+            clear(used);
+            filter_ids(json, "spent", used);
+            filter_ids(json, "acchidden", used);
+            listed = true;
+        }
+        since = seq;
+        if (pages % 10 == 0) print(pages + " pages, " + changed + " rooms read.");
+    }
+    if (!listed) abort("No list of used rooms. Map unchanged.");
+    feed_row cursor;
+    cursor.bits = since;
+    feed[-1] = cursor;
+    if (!map_to_file(feed, raw_file)) abort("Cannot save the room feed. Map unchanged.");
+    if (more) {
+        print("More pages remain after " + pages + ". Run doombo map again to continue. Saved map unchanged.", "orange");
+        return;
+    }
+
+    string [int] kinds = {1:"physical", 2:"hot", 3:"cold", 4:"stench", 5:"spooky", 6:"sleaze"};
+    string letters = "abcdefghijklmnopqrstuvwxyz";
+    room [int] built;
+    int fights = 0;
+    foreach id, r in feed {
+        int el = r.bits % 8;
+        if (id < 0 || !(kinds contains el) || r.code >= 17576) continue;
+        int first = r.code / 676;
+        int second = r.code / 26 % 26;
+        int third = r.code % 26;
+        room made;
+        // Tower rooms start guard fights, so burns must not pick them.
+        made.state = behind_tower(r.gate, outer, open) ? "locked" : r.proto == 10 ? "tower" : "fight";
+        made.code = char_at(letters, first) + char_at(letters, second) + char_at(letters, third);
+        made.element_id = el;
+        made.zone = "The " + words[kinds[el] + "_1", first] + " " + words[kinds[el] + "_2", second] + " " + words["all_3", third];
+        made.poi = made.state != "fight" || r.proto == 0 || used[id] ? "-" : poi_label(r.proto, el);
+        if (made.state == "fight") fights += 1;
+        built[id] = made;
+    }
+    if (fights == 0) abort("No open rooms in the download. Map unchanged.");
+
+    // A door with no room behind it is a wall to dig.
+    int north = north_step(feed);
+    int [int] step = {0:north, 1:1, 2:-north, 3:-1};
+    string [int] digs;
+    foreach id, r in feed {
+        if (!(built contains id) || built[id].state != "fight") continue;
+        int exits = r.bits / 8;
+        foreach i, move in step {
+            int target = id + move;
+            boolean edge = (i == 1 && id % 1333 == 1332) || (i == 3 && id % 1333 == 0) || target < 0 || target >= 1333 * 1333;
+            if (exits % 2 == 1 && !edge && !(feed contains target) && !(digs contains target)) digs[target] = "Next to " + built[id].zone;
+            exits = exits / 2;
+        }
+    }
+
+    // Compare with the saved map before replacing it.
+    string [int] manifest;
+    file_to_map(prefix() + "current.txt", manifest);
+    string [int] meta = split_string(manifest[0], ",");
+    boolean saved = count(meta) == 4 && to_int(meta[2]) > 0;
+    if (saved) {
+        room [int] old;
+        for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+            room [int] rooms;
+            if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Missing map part. Map unchanged.");
+            foreach id, r in rooms old[id] = r;
+        }
+        int known, kept, same, labels, walls, found, missed_wall;
+        foreach id, r in old {
+            if (r.state == "fight") {
+                known += 1;
+                if (!(built contains id) || built[id].state == "locked") continue;
+                kept += 1;
+                if (built[id].code == r.code && built[id].element_id == r.element_id) same += 1;
+                if (built[id].poi == r.poi) labels += 1;
+            } else if (r.state == "dig" && !(feed contains id)) {
+                walls += 1;
+                if (digs contains id) found += 1;
+            }
+        }
+        print("Check against the saved map: " + kept + "/" + known + " rooms found, " + same + " same zone, " +
+            labels + " same point of interest, " + found + "/" + walls + " unopened walls found.");
+        if (kept < known * 0.95 || same < kept * 0.99)
+            abort("The download disagrees with the saved map. Saved map unchanged.");
+        // New walls can only come from new rooms or newly read doors.
+        foreach id in digs {
+            if (old contains id) continue;
+            boolean fresh = false;
+            foreach i, move in step
+                if ((built contains (id + move)) && (!(old contains (id + move)) || old[id + move].state != "fight")) fresh = true;
+            if (!fresh) missed_wall += 1;
+        }
+        if (walls > 0 && (found < walls * 0.9 || missed_wall > count(digs) * 0.1)) {
+            print("Wall check failed (" + missed_wall + " unexplained). Keeping the saved map's unopened walls instead.", "orange");
+            clear(digs);
+            foreach id, r in old if (r.state == "dig" && !(feed contains id)) digs[id] = r.zone;
+        }
+    } else print("No saved map to check against. Compare a few walls in game before buying picks.", "orange");
+    foreach id, zone in digs {
+        room wall;
+        wall.state = "dig";
+        wall.code = "-";
+        wall.zone = zone;
+        wall.poi = "-";
+        built[id] = wall;
+    }
+
+    // Write the unused slot, then switch. An interrupted save leaves the old map active.
+    string target_slot = saved && meta[0] == "a" ? "b" : "a";
+    room [int] chunk;
+    int written = 0;
+    foreach id, r in built {
+        chunk[id] = r;
+        written += 1;
+        if (count(chunk) == 5000 || written == count(built)) {
+            if (!map_to_file(chunk, prefix() + target_slot + "_" + ((written - 1) / 5000) + ".txt")) abort("Cannot save the map. Saved map unchanged.");
+            clear(chunk);
+        }
+    }
+    int now_ms = now_to_int();
+    string stamp = utc_stamp(now_ms);
+    string [int] index;
+    index[0] = target_slot + "," + now_ms + "," + written + "," + stamp;
+    if (!map_to_file(index, prefix() + "current.txt")) abort("Cannot switch to the new map.");
+    print("Map saved " + stamp + " UTC: " + fights + " rooms, " + count(digs) + " walls, " + changed + " rows in " + pages + " page(s).", "green");
+}
+
 void main(string command) {
     command = replace_all(create_matcher("\\s+", to_lower_case(command)), " ");
     command = replace_all(create_matcher("^ | $", command), "");
     if (command == "drops") { zone_drops(); return; }
+    if (command == "map" || command == "map full") { download_map(command == "map full"); return; }
     if (command == "help") { help_doombo(); return; }
     if (command == "plan" || starts_with(command, "goal")) { plan(command); return; }
     if (command == "log" || command == "log 2") { session_report(command == "log" ? 1 : 2); return; }
@@ -2010,12 +2317,12 @@ void main(string command) {
     if (command == "mimic donate") { mimic_donate(); return; }
     string [int] manifest;
     if (!file_to_map(prefix() + "current.txt", manifest) || manifest[0] == "") {
-        if (starts_with(command, "sea ")) abort("Import the Doombo map before Sea burns.");
-        print("No saved map. Select Doombo in the relay browser script menu and import.");
+        if (starts_with(command, "sea ")) abort("Run doombo map before Sea burns.");
+        print("No saved map. Run doombo map to download it.");
         return;
     }
     string [int] meta = split_string(manifest[0], ",");
-    if (count(meta) != 4 || to_int(meta[2]) <= 0 || to_int(meta[2]) > 1333 * 1333) abort("Invalid map index. Reimport.");
+    if (count(meta) != 4 || to_int(meta[2]) <= 0 || to_int(meta[2]) > 1333 * 1333) abort("Invalid map index. Run doombo map full.");
     int total = to_int(meta[2]);
     print("Saved " + meta[3] + " UTC. " + total + " map entries including dig sites.");
     if (command == "" || command == "status") return;
@@ -2046,7 +2353,7 @@ void main(string command) {
     int matched = 0;
     for part from 0 to (total - 1) / 5000 {
         clear(rooms);
-        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Missing map part. Reimport.");
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Missing map part. Run doombo map full.");
         seen += count(rooms);
         foreach id, r in rooms {
             counts[r.state] += 1;
@@ -2059,7 +2366,7 @@ void main(string command) {
             if (matched <= 50) print((id % 1333 - 666) + "," + (id / 1333 - 666) + "  " + r.state + " " + r.code + " " + r.zone + "  " + r.poi);
         }
     }
-    if (seen != total) abort("Map size mismatch. Reimport.");
+    if (seen != total) abort("Map size mismatch. Run doombo map full.");
     if (command == "scan") {
         foreach label, n in counts print(label + "  " + n);
     } else print(matched + " matches, showing up to 50. Availability unverified.");

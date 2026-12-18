@@ -28,6 +28,9 @@ class Offline {
                 Preferences.setBoolean("simLocket", set.contains("locket"));
                 Preferences.setBoolean("simMimic", set.contains("mimic"));
                 Preferences.setBoolean("simNoop", set.contains("noop"));
+                Preferences.setBoolean("simMap", set.contains("feed") || set.contains("nomap"));
+                if (set.contains("nomap")) java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("data/doombo26_freedumb_current.txt"));
+                Preferences.setBoolean("simStored", set.contains("stored"));
                 Preferences.setBoolean("simDate", set.contains("date"));
                 Preferences.setBoolean("simOffer", set.contains("offer") || set.contains("later"));
                 // offer, later: third and fourth ascensions today whose bonanza is still open.

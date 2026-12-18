@@ -10,7 +10,7 @@ try {
     Copy-Item $source scripts/doombo.ash
     Copy-Item "$PSScriptRoot/doombo/Offline.java" .
     $script = Get-Content $source -Raw
-    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory','last_monster','get_locket_monsters','current_round','run_combat','my_maxhp','my_mp','use_skill') {
+    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory','last_monster','get_locket_monsters','current_round','run_combat','my_maxhp','my_mp','use_skill','closet_amount','storage_amount') {
         $script = $script -replace ("\b"+$fn+"\("),("sim_"+$fn+"(")
     }
     $script=$script.Replace('get_property("_lastCombatWon").to_boolean()', 'true').Replace('session_logs(', 'sim_session_logs(')
@@ -81,6 +81,8 @@ try {
         'burn 50 cold 2 doombo zone quarry'='infernal chisel +2'
         'burn 50 balance 1 gems'='gems totals: Hell sapphire +2'
         'burn 50 goals 2 quiet'='Burn: 2 confirmed fights'
+        'plan'='default Hell diamond: 0/11, short 11. Shop: '
+        'stored:plan'='default Hell diamond: 10/11, short 1 (inventory 0, closet 3, storage 7).'
         'gems'='Cold: 4 all-bold rooms, try 300,200'
         'lowhp:burn 50 cold 1'='Burn: 1 confirmed fights'
         'burn 579 cold 1'='Already at reserve'
@@ -123,6 +125,14 @@ try {
         'mimic+noop:mimic donate'='Unverified donation of F Fleshpile'
         'mimic+again:mimic donate'='Mimic donations: 0 this run, 2/3 today.'
         'mimic donate'='No Chest Mimic.'
+        # These replace the fixture map, so they stay last.
+        'feed:map full'='The download disagrees with the saved map.'
+        'nomap:map full'=' UTC: 5 rooms, 2 walls, 7 rows in 2 page(s).'
+        'scan'='Pile of Cold Gems  1'
+        'feed:map'=' UTC: 6 rooms, 2 walls, 1 rows in 1 page(s).'
+        'giant'='102,100'
+        'feed+again:map'='Keeping the saved map'
+        'dig'='2 matches'
     }
     $commands = @($tests.Keys)
     $lines = java -cp $jarPath Offline.java @commands
@@ -138,6 +148,9 @@ try {
             ($key -eq 'update' -and ($out.IndexOf('NEW 12,0  batch 101  diamond') -lt 0 -or $out.IndexOf('NEW 12,0') -gt $out.IndexOf('NEW 11,0  batch 101  hot'))) -or
             ($key -match '^offer:(update|status)$' -and $out.Contains('Run doombo bonanza override')) -or
             ($key -notin 'bonanza','offer+date:bonanza override','later+date:bonanza any override' -and $out -match '(?m)Collected 1,000') -or
+            ($key -eq 'plan' -and !$out.Contains('torment jacks (1), deviled ham (10)')) -or
+            ($key -eq 'plan' -and !$out.Contains('Grimoire (1,000)')) -or
+            ($key -eq 'stored:plan' -and $out.Contains('Largest gap: default')) -or
             ($key -eq 'gems inspect 573,538' -and !$out.Contains(', +102 gems. Nothing to inspect.')) -or
             ($key -eq 'gems inspect 573,541' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
             ($key -notmatch '^locket:' -and $out.Contains('Wearing Combat Lover')) -or
