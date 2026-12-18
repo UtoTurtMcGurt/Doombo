@@ -1837,8 +1837,13 @@ void burn_turns(string command, string [int] meta) {
                 foreach el in targets if (remaining(el) > remaining(target)) target = el;
                 if (remaining(target) == 0) { print("Goals met for all routed regions."); break; }
             }
-            if (my_hp() < my_maxhp() * 0.5 && have_skill($skill[Cannelloni Cocoon]) && my_mp() >= mp_cost($skill[Cannelloni Cocoon]))
+            // One Cocoon may not reach half HP when max HP is high, so keep casting while it still heals.
+            for cast from 1 to 10 {
+                if (my_hp() >= my_maxhp() * 0.5 || !have_skill($skill[Cannelloni Cocoon]) || my_mp() < mp_cost($skill[Cannelloni Cocoon])) break;
+                int hp_before = my_hp();
                 use_skill(1, $skill[Cannelloni Cocoon]);
+                if (my_hp() <= hp_before) break;
+            }
             if (my_hp() < my_maxhp() * 0.5) abort("Below half HP. Heal before resuming.");
             int before = my_adventures();
             int played = total_turns_played();

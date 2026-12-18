@@ -10,7 +10,7 @@ try {
     Copy-Item $source scripts/doombo.ash
     Copy-Item "$PSScriptRoot/doombo/Offline.java" .
     $script = Get-Content $source -Raw
-    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory','last_monster','get_locket_monsters','current_round','run_combat') {
+    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory','last_monster','get_locket_monsters','current_round','run_combat','my_maxhp','my_mp','use_skill') {
         $script = $script -replace ("\b"+$fn+"\("),("sim_"+$fn+"(")
     }
     $script=$script.Replace('get_property("_lastCombatWon").to_boolean()', 'true').Replace('session_logs(', 'sim_session_logs(')
@@ -70,6 +70,7 @@ try {
         'burn 50 balance 1 gems'='gems totals: Hell sapphire +2'
         'burn 50 goals 2 quiet'='Burn: 2 confirmed fights'
         'gems'='Cold: 4 all-bold rooms, try 300,200'
+        'lowhp:burn 50 cold 1'='Burn: 1 confirmed fights'
         'burn 579 cold 1'='Already at reserve'
         'sea rotate doombo turns=2'='Burn: 2 confirmed fights. Adventures 579 -> 577'
         'sea turns=0'='Saved fixture'

@@ -15,7 +15,15 @@ boolean sim_handling_choice(){return pending_el!=0;}
 int sim_last_choice(){return pending_el==0?0:1652;}
 int sim_my_adventures(){return 579-used;}
 int sim_total_turns_played(){return used;}
-int sim_my_hp(){return 99999;}
+// lowhp: flag starts at 1,000 of 10,000 HP; each Cannelloni Cocoon heals 1,000.
+int sim_my_hp(){return get_property("simHp")=="" ? 99999 : to_int(get_property("simHp"));}
+int sim_my_maxhp(){return get_property("simHp")=="" ? my_maxhp() : 10000;}
+int sim_my_mp(){return get_property("simHp")=="" ? my_mp() : 99999;}
+boolean sim_use_skill(int n, skill s){
+ if(get_property("simHp")=="" || s!=$skill[Cannelloni Cocoon])return use_skill(n,s);
+ set_property("simHp",to_string(min(10000,sim_my_hp()+1000*n)));
+ return true;
+}
 int sim_my_inebriety(){return get_property("simOverdrunk")=="true" ? inebriety_limit()+1 : 0;}
 int [item] sim_get_inventory(){
  int [item] stock;
