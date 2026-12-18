@@ -90,7 +90,8 @@ Donations use the third-party c2t_megg script, which must be installed. Its list
 
 These come from player reports in the event channel and the KoL wiki. Treat the unconfirmed ones as working assumptions.
 
-- **Second bonanza after ascending.** The giant vein bonanza is once per day per ascension, so you can collect again after ascending the same day. Doombo keys its claim record by day and ascension count, so `doombo bonanza` already allows the second claim.
+- **Second bonanza after ascending.** The giant vein bonanza is once per day per ascension, so you can collect again after ascending the same day. Doombo keys its claim record by day and ascension count, so `doombo bonanza` already allows the second claim. `doombo update` only checks, and says so when it sees an offer.
+- **Bonanza and A Date With Tomorrow.** Collecting costs one adventure, which ends the effect, so `doombo bonanza` refuses while it is active. `doombo bonanza override` collects anyway. It applies to that one collection only.
 - **Abuela's chrysalis takes all your Helletite** the moment you click it, with no confirmation prompt. Doombo never visits it. Contribute by hand only when you mean to hand over everything.
 - **Combat gem drops scale with distance** from the centre: roughly 26% near it and 48–100% far out. Burns and the `gems` report pick the farthest room among those with the same bold score. Event item drops appear to decay per item type the more you farm them, but nobody has measured it yet.
 - **Pick price.** Uncle P charges `(1,000,000 + 100,000 × x) × (1 − D/100)` Meat, where `x` is the number of picks bought so far and `D` is your total discount. `x` resets at rollover and on ascension. Discounts stack as coupon + Travoltan trousers or designer sweatpants + **one** of sleaze jelly or sleaze toast; jelly and toast do not stack with each other.
