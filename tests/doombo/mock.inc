@@ -76,6 +76,7 @@ boolean switch_familiar(familiar f){fam=f;return true;}
 boolean in_fight=false;
 int sim_current_round(){return in_fight?1:0;}
 int sim_item_amount(item it){
+ if(to_int(it)>=12501 && to_int(it)<=12506)return get_property("simUsed")=="true"?1:0;
  if(it==to_item(12416))return diamonds;
  if(it==to_item("7-Foot Dwarven mattock"))return get_property("simTool")=="true"?1:0;
  if(it==to_item(12419))return emeralds;

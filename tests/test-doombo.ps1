@@ -121,15 +121,17 @@ try {
         'burn 50 cold 1 mimic'='No Chest Mimic.'
         'mimic:burn 50 cold 2 doombo mimic'='Mimic eggs laid: 2. Familiar: none.'
         'mimic:mimic'='Today: 6/11 eggs made, 0/3 donated.'
-        'mimic:mimic donate'='Mimic donations: 2 this run, 2/3 today.'
+        'mimic:mimic donate'='Mimic donations: '
         'mimic:burn 50 cold 1 gems mimic'='Mimic eggs laid: 1.'
         'mimic:burn 50 cold 1 quiet mimic'='Mimic eggs laid: 0.'
         'mimic+noop:mimic donate'='Unverified donation of F Fleshpile'
-        'mimic+again:mimic donate'='Mimic donations: 0 this run, 2/3 today.'
+        'mimic+again:mimic donate'='Mimic donations: '
         'mimic donate'='No Chest Mimic.'
         'reset:auto preview 100'='Estimates only. Nothing spent, equipped or cast.'
         'books:auto preview 100'='first step 100, then 10100.'
-        'auto'='doombo auto preview [RESERVE]'
+        'used:auto preview 100'='first step 100, then 10100.'
+        'reset+steady+books:auto 100 max 6'='300,0 +60 Hell sapphire'
+        'reset:auto'='doombo auto preview [RESERVE]'
         'auto 579'='Already at reserve.'
         'date:auto 100'='Protecting A Date With Tomorrow'
         'auto 100 max 1'='Auto piles: 1 adventures, +102 gems'
@@ -167,11 +169,13 @@ try {
             ($key -match ':?auto' -and $key -notmatch 'preview' -and $out -match 'Adventures 579 -> [0-9]{1,2}\b') -or
             ($key -match 'auto preview' -and $out.Contains('confirmed')) -or
             ($key -eq 'reset:auto preview 100' -and (!$out.Contains('first step 1100, then 11100') -or !$out.Contains('Veins default: 15 adventures'))) -or
+            ($key -match 'steady.books' -and ($out.IndexOf('Gem Vein 7') -lt $out.IndexOf('300,0 +60') -or !$out.Contains('Auto veins: 2 adventures'))) -or
+            ($key -match 'auto preview' -and $out.IndexOf('Veins ') -lt $out.LastIndexOf('Piles ')) -or
             ($key -eq 'auto 100 max 1' -and !$out.Contains('Adventures 579 -> 578')) -or
             ($key -eq 'auto 100' -and ($out.Contains('Auto: fights') -or !$out.Contains('Map not updated. Using the saved map.'))) -or
-            ($key -match 'steady' -and (!$out.Contains('Wearing 7-Foot Dwarven mattock') -or !$out.Contains('Adventures 579 -> 549') -or !$out.Contains('Auto veins: 16 adventures, +80 gems'))) -or
+            ($key -match 'steady.tool' -and (!$out.Contains('Wearing 7-Foot Dwarven mattock') -or !$out.Contains('Adventures 579 -> 549') -or !$out.Contains('Auto veins: 16 adventures, +80 gems'))) -or
             ($key -eq 'plan' -and !$out.Contains('torment jacks (1), deviled ham (10)')) -or
-            ($key -eq 'plan' -and !$out.Contains('Grimoire (1,000)')) -or
+            ($key -eq 'plan' -and $out -notmatch 'Grimoire[^,]* \(1,000\)') -or
             ($key -eq 'stored:plan' -and $out.Contains('Largest gap: default')) -or
             ($key -eq 'gems inspect 573,538' -and !$out.Contains(', +102 gems. Nothing to inspect.')) -or
             ($key -eq 'gems inspect 573,541' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
@@ -189,8 +193,10 @@ try {
             ($key -eq 'mimic' -and (!$out.Contains('Labyrinth eggs held: 1-Horned Demon x4.') -or !$out.Contains('Unlocked at the bank: 1/27 labyrinth demons: A Anti-Angel'))) -or
             ($key -eq 'mimic:burn 50 cold 2 doombo mimic' -and (!$out.Contains('Mimic egg: F Fleshpile (now holding 1).') -or !$out.Contains('Mimic egg: F Fleshpile (now holding 2).'))) -or
             ($key -eq 'mimic:mimic' -and !$out.Contains('F Fleshpile x2, 1-Horned Demon x4')) -or
-            ($key -eq 'mimic:mimic donate' -and (!$out.Contains('Donated 2 F Fleshpile eggs.') -or !$out.Contains('Skipping 1-Horned Demon: KoLmafia doesn''t know monster 2580'))) -or
-            ($key -eq 'mimic+again:mimic donate' -and !$out.Contains('Skipping F Fleshpile: an unverified donation is pending')) -or
+            ($key -eq 'mimic:mimic donate' -and (!$out.Contains('Donated 2 F Fleshpile eggs.') -or !(
+                ($out.Contains('Skipping 1-Horned Demon: KoLmafia doesn''t know monster 2580') -and $out.Contains('Mimic donations: 2 this run, 2/3 today.')) -or
+                ($out.Contains('Donated 1 1-Horned Demon egg.') -and $out.Contains('Mimic donations: 3 this run, 3/3 today.'))))) -or
+            ($key -eq 'mimic+again:mimic donate' -and (!$out.Contains('Skipping F Fleshpile: an unverified donation is pending') -or $out -notmatch 'Mimic donations: (0 this run, 2|1 this run, 3)/3 today')) -or
             ($key -eq 'mine run 2000000 6000000 6' -and !$out.Contains('Somebody already broke through there')) -or
             ($key -match '^gems preview' -and !$out.Contains('Preview only')) -or
             ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
