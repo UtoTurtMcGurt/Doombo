@@ -28,6 +28,7 @@ class Offline {
                 Preferences.setBoolean("simLocket", set.contains("locket"));
                 Preferences.setBoolean("simMimic", set.contains("mimic"));
                 Preferences.setBoolean("simNoop", set.contains("noop"));
+                Preferences.setString("simHp", set.contains("lowhp") ? "1000" : "");
                 KoLmafia.forceContinue();
                 var script = new AshRuntime();
                 if (!script.validate(new File("scripts/test.ash"), null)) throw new Error("Invalid test script");
