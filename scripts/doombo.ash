@@ -222,8 +222,8 @@ void check_eligibility(int [int] hits, boolean collect) {
     print("No untested vein left to check. Nothing collected. Run doombo map for newer veins.");
 }
 
-// any_gem false: collect only from veins the saved map places in the Default (diamond) region.
-void update_veins(boolean inspect, boolean collect, boolean any_gem) {
+// wanted_region: collect only from veins the saved map places there. 1 is diamonds, 0 accepts any gem.
+void update_veins(boolean inspect, boolean collect, int wanted_region) {
     string filename = prefix() + "veins.txt";
     int [int] feed;
     file_to_map(filename, feed);
@@ -318,14 +318,15 @@ void update_veins(boolean inspect, boolean collect, boolean any_gem) {
             "  distance " + round(vein_distance_squared(id) ** 0.5));
     }
     if (more) print("More pages remain. Repeat the command to continue.", "orange");
-    else if (inspect && collect && !any_gem) {
-        int [int] diamonds;
+    else if (inspect && collect && wanted_region > 0) {
+        int [int] matches;
         int unknown = 0;
         foreach rank, id in hits {
-            if (vein_region_rank(region, id) == 0) diamonds[count(diamonds)] = id;
+            if (region[id] == wanted_region) matches[count(matches)] = id;
             else if (!(region contains id)) unknown += 1;
         }
-        if (count(diamonds) > 0) check_eligibility(diamonds, true);
+        if (count(matches) > 0) check_eligibility(matches, true);
+        else if (wanted_region > 1) print("No known " + vein_gem[wanted_region] + " bonanza vein.");
         else print("No known diamond vein. Nothing collected. " + unknown + " veins have no region yet: run doombo map to label them, or run doombo bonanza any to accept any gem.", "orange");
     }
     else if (inspect) check_eligibility(hits, collect);
@@ -1052,6 +1053,15 @@ int [item] loot_snapshot(string output) {
     return stock;
 }
 
+// Ascending moves gems to Hagnk's. They still count toward the goal.
+int gems_owned(int el) {
+    item gem = to_item(12415 + el);
+    return item_amount(gem) + closet_amount(gem) + storage_amount(gem);
+}
+
+// Set by auto: stop collecting an element once this many gems are owned.
+int [int] pile_targets;
+
 record pile_target {
     int id;
     int el;
@@ -1202,6 +1212,7 @@ void run_piles(string command,string [int] meta) {
                 (mode!="all" && mode!=regions[el]) || to_lower_case(r.poi)!="pile of "+regions[el]+" gems") continue;
             // Piles are once per player, ever. Any journal entry, old or pending, means done.
             if (journal contains id) continue;
+            if ((pile_targets contains el) && gems_owned(el) >= pile_targets[el]) continue;
             ids[el,count(ids[el])] = id;
         }
     }
@@ -1322,6 +1333,7 @@ void run_piles(string command,string [int] meta) {
             int best=-1;
             foreach idx,p in targets {
                 if (p.tried || done[p.el]>=each) continue;
+                if ((pile_targets contains p.el) && gems_owned(p.el) >= pile_targets[p.el]) continue;
                 if (best<0 || pile_score(p)>pile_score(targets[best]) ||
                     (pile_score(p)==pile_score(targets[best]) && done[p.el]<done[targets[best].el])) best=idx;
             }
@@ -1395,7 +1407,14 @@ boolean harvest_form(string html, int choice, string label) {
     return false;
 }
 
+// How the last farm run ended: limit, empty, stale or unverified.
+string harvest_state;
+int harvest_stale_limit = 4;
+// Rooms that offered nothing this run. Skipped, not journaled.
+boolean [int] harvest_skip;
+
 void harvest(string command, string [int] meta) {
+    harvest_state = "";
     matcher args = create_matcher("^farm (veins|meat) ([0-9]{1,5}) ([1-9][0-9]{0,4})(?: (default|cold|hot|spooky|stench|sleaze))?$", command);
     if (!find(args)) {
         print("doombo farm veins|meat RESERVE MAX_VISITS [REGION]");
@@ -1422,11 +1441,11 @@ void harvest(string command, string [int] meta) {
             clear(rooms);
             if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
             foreach id, r in rooms {
-                if (done >= limit || my_adventures() <= reserve) return;
+                if (done >= limit || my_adventures() <= reserve) { harvest_state = "limit"; return; }
                 if (id < 0 || id >= 1333 * 1333 || r.state != "fight" || r.poi != poi || !(regions contains r.element_id)) continue;
                 if (region != "" && region != regions[r.element_id]) continue;
                 // Veins and mounds are once per player, ever. Skip any earlier attempt.
-                if (visited contains id) continue;
+                if ((visited contains id) || (harvest_skip contains id)) continue;
                 protect_rollover();
                 string pref = get_property("choiceAdventure" + choice);
                 if (!encounter_idle() || leg != leg_key() || (pref != "" && pref != "0")) abort("Check current encounter or choice automation.");
@@ -1440,7 +1459,8 @@ void harvest(string command, string [int] meta) {
                 if (!harvest_form(page, choice, label)) {
                     if (handling_choice()) visit_url("crimbo26.php?action=leave", false);
                     print("Skipped " + xy + " " + excerpt(page), "orange");
-                    if (++stale >= 4 || !encounter_idle() || page == "") return;
+                    harvest_skip[id] = true;
+                    if (++stale >= harvest_stale_limit || !encounter_idle() || page == "") { harvest_state = "stale"; return; }
                     continue;
                 }
                 visited[id] = leg;
@@ -1462,6 +1482,7 @@ void harvest(string command, string [int] meta) {
                 }
                 if (!encounter_idle() || leg_key() != leg || my_adventures() != before - 1 || delta <= 0) {
                     print("Unverified result at " + xy + ". No retry. " + excerpt(response), "orange");
+                    harvest_state = "unverified";
                     return;
                 }
                 done += 1;
@@ -1470,7 +1491,8 @@ void harvest(string command, string [int] meta) {
                 print(poi + " " + xy + " " + result);
             }
         }
-        print("No more saved targets. Run doombo map for new ones.");
+        harvest_state = done >= limit || my_adventures() <= reserve ? "limit" : "empty";
+        if (harvest_state == "empty") print("No more saved targets. Run doombo map for new ones.");
     } finally {
         print(done + " confirmed visits, +" + gained + (vein ? " gems" : " Meat") + ". Adventures " + start + " -> " + my_adventures());
     }
@@ -1479,12 +1501,6 @@ void harvest(string command, string [int] meta) {
 int gem_goal(int el) {
     string value = get_property("doomboGoal_" + regions[el]);
     return value == "" ? 11 : max(0, to_int(value));
-}
-
-// Ascending moves gems to Hagnk's. They still count toward the goal.
-int gems_owned(int el) {
-    item gem = to_item(12415 + el);
-    return item_amount(gem) + closet_amount(gem) + storage_amount(gem);
 }
 
 int remaining(int el) {
@@ -1595,6 +1611,7 @@ void zone_drops() {
 }
 
 void help_doombo() {
+    print("Auto: auto preview [RESERVE] shows the plan. auto RESERVE [max ADVENTURES] [nocombat] runs bonanza, piles, veins, then diamond-room fights.");
     print("Map: map downloads new rooms, walls and points of interest. map full starts over. No adventures.");
     print("Piles: gems preview|survey ELEMENT|all [scan N] or gems run ELEMENT|all MAX_TURNS [reserve N] [each N] [scan N] [min GEMS] [buffs] [potions]");
     print("Reports: status, plan, log [2], drops, rares, scan, bolds, gems [ELEMENT], piles ELEMENT [COUNT], inspect X,Y");
@@ -2034,7 +2051,7 @@ string json_text(string raw) {
 string [string, int] zone_words(string page) {
     string [string, int] words;
     matcher block = create_matcher("(?m)^\\s*var WORDS = (\\{.*\\});", page);
-    if (!find(block)) abort("No zone names on the Labyrinth page. Map unchanged.");
+    if (!find(block)) return words;
     matcher lists = create_matcher('"([a-z]+_[123])" *: *\\[(.*?)\\]', group(block, 1));
     while (find(lists)) {
         string key = group(lists, 1);
@@ -2043,7 +2060,6 @@ string [string, int] zone_words(string page) {
             string text = json_text(group(word, 1));
             words[key, count(words[key])] = to_upper_case(substring(text, 0, 1)) + substring(text, 1);
         }
-        if (count(words[key]) != 26) abort("Unexpected zone names for " + key + ". Map unchanged.");
     }
     return words;
 }
@@ -2097,10 +2113,16 @@ int north_step(feed_row [int] feed) {
 
 // Fetch every room, or just the changes since the last download, then rebuild
 // the saved map. Reads only: no adventures, collections or choices.
-void download_map(boolean full) {
+// Returns false, with the reason printed, when the saved map was kept.
+boolean map_failed(string reason) {
+    print(reason, "red");
+    return false;
+}
+
+boolean download_map(boolean full) {
     if (current_round() != 0 || handling_choice()) {
         print("Finish the current fight or choice before downloading the map.", "orange");
-        return;
+        return false;
     }
     string raw_file = prefix() + "feed.txt";
     feed_row [int] feed;
@@ -2108,6 +2130,10 @@ void download_map(boolean full) {
     int since = feed contains -1 ? max(0, feed[-1].bits - 50) : 0;
     string page = visit_url("crimbo26.php", false);
     string [string, int] words = zone_words(page);
+    string [int] kinds = {1:"physical", 2:"hot", 3:"cold", 4:"stench", 5:"spooky", 6:"sleaze"};
+    if (count(words["all_3"]) != 26) return map_failed("No zone names on the Labyrinth page. Map unchanged.");
+    foreach i, kind in kinds if (count(words[kind + "_1"]) != 26 || count(words[kind + "_2"]) != 26)
+        return map_failed("Unexpected " + kind + " zone names. Map unchanged.");
     int [int] outer;
     boolean [int] open;
     read_towers(page, outer, open);
@@ -2123,12 +2149,12 @@ void download_map(boolean full) {
         matcher header = create_matcher('^ *[{]"seq":([0-9]+),"rooms":', json);
         matcher tail = create_matcher(',"more":(true|false)[,}]', json);
         if (!find(header) || !find(tail) || !find(create_matcher("[}]\\s*$", json)))
-            abort("Unexpected map response. Map unchanged.");
+            return map_failed("Could not read the map response. Map unchanged.");
         int seq = to_int(group(header, 1));
         more = group(tail, 1) == "true";
-        if (seq < since || (more && seq == since)) abort("Unexpected map sequence. Map unchanged.");
+        if (seq < since || (more && seq == since)) return map_failed("Unexpected map sequence. Map unchanged.");
         string batch = substring(json, end(header), start(tail));
-        if (!starts_with(batch, "[") || !ends_with(batch, "]")) abort("Invalid map rows. Map unchanged.");
+        if (!starts_with(batch, "[") || !ends_with(batch, "]")) return map_failed("Invalid map rows. Map unchanged.");
         int expected = 0;
         matcher opening = create_matcher("\\[[0-9]+,", batch);
         while (find(opening)) expected += 1;
@@ -2136,7 +2162,7 @@ void download_map(boolean full) {
         matcher row = create_matcher('\\[([0-9]+),([0-9]+),([0-9]+),([0-9]+),(?:"[^"\\\\]*(?:\\\\.[^"\\\\]*)*"|null|0),([0-9]+|null)[,\\]]', batch);
         while (find(row)) {
             int id = to_int(group(row, 1));
-            if (id >= 1333 * 1333) abort("Invalid room ID. Map unchanged.");
+            if (id >= 1333 * 1333) return map_failed("Invalid room ID. Map unchanged.");
             feed_row r;
             r.bits = to_int(group(row, 2));
             r.code = to_int(group(row, 3));
@@ -2145,7 +2171,7 @@ void download_map(boolean full) {
             feed[id] = r;
             parsed += 1;
         }
-        if (parsed != expected) abort("Read " + parsed + " of " + expected + " rooms on page " + pages + ". Map unchanged.");
+        if (parsed != expected) return map_failed("Read " + parsed + " of " + expected + " rooms on page " + pages + ". Map unchanged.");
         changed += parsed;
         read_towers(json, outer, open);
         if (contains_text(json, '"spent"') && contains_text(json, '"acchidden"')) {
@@ -2157,17 +2183,16 @@ void download_map(boolean full) {
         since = seq;
         if (pages % 10 == 0) print(pages + " pages, " + changed + " rooms read.");
     }
-    if (!listed) abort("No list of used rooms. Map unchanged.");
+    if (!listed) return map_failed("No list of used rooms. Map unchanged.");
     feed_row cursor;
     cursor.bits = since;
     feed[-1] = cursor;
-    if (!map_to_file(feed, raw_file)) abort("Cannot save the room feed. Map unchanged.");
+    if (!map_to_file(feed, raw_file)) return map_failed("Cannot save the room feed. Map unchanged.");
     if (more) {
         print("More pages remain after " + pages + ". Run doombo map again to continue. Saved map unchanged.", "orange");
-        return;
+        return false;
     }
 
-    string [int] kinds = {1:"physical", 2:"hot", 3:"cold", 4:"stench", 5:"spooky", 6:"sleaze"};
     string letters = "abcdefghijklmnopqrstuvwxyz";
     room [int] built;
     int fights = 0;
@@ -2187,7 +2212,7 @@ void download_map(boolean full) {
         if (made.state == "fight") fights += 1;
         built[id] = made;
     }
-    if (fights == 0) abort("No open rooms in the download. Map unchanged.");
+    if (fights == 0) return map_failed("No open rooms in the download. Map unchanged.");
 
     // A door with no room behind it is a wall to dig.
     int north = north_step(feed);
@@ -2213,7 +2238,7 @@ void download_map(boolean full) {
         room [int] old;
         for part from 0 to (to_int(meta[2]) - 1) / 5000 {
             room [int] rooms;
-            if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Missing map part. Map unchanged.");
+            if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) return map_failed("Missing map part. Map unchanged.");
             foreach id, r in rooms old[id] = r;
         }
         int known, kept, same, labels, walls, found, missed_wall;
@@ -2232,7 +2257,7 @@ void download_map(boolean full) {
         print("Check against the saved map: " + kept + "/" + known + " rooms found, " + same + " same zone, " +
             labels + " same point of interest, " + found + "/" + walls + " unopened walls found.");
         if (kept < known * 0.95 || same < kept * 0.99)
-            abort("The download disagrees with the saved map. Saved map unchanged.");
+            return map_failed("The download disagrees with the saved map. Saved map unchanged.");
         // New walls can only come from new rooms or newly read doors.
         foreach id in digs {
             if (old contains id) continue;
@@ -2264,7 +2289,7 @@ void download_map(boolean full) {
         chunk[id] = r;
         written += 1;
         if (count(chunk) == 5000 || written == count(built)) {
-            if (!map_to_file(chunk, prefix() + target_slot + "_" + ((written - 1) / 5000) + ".txt")) abort("Cannot save the map. Saved map unchanged.");
+            if (!map_to_file(chunk, prefix() + target_slot + "_" + ((written - 1) / 5000) + ".txt")) return map_failed("Cannot save the map. Saved map unchanged.");
             clear(chunk);
         }
     }
@@ -2272,14 +2297,288 @@ void download_map(boolean full) {
     string stamp = utc_stamp(now_ms);
     string [int] index;
     index[0] = target_slot + "," + now_ms + "," + written + "," + stamp;
-    if (!map_to_file(index, prefix() + "current.txt")) abort("Cannot switch to the new map.");
+    if (!map_to_file(index, prefix() + "current.txt")) return map_failed("Cannot switch to the new map.");
     print("Map saved " + stamp + " UTC: " + fights + " rooms, " + count(digs) + " walls, " + changed + " rows in " + pages + " page(s).", "green");
+    return true;
+}
+
+// doombo auto: pick the best gem source by itself.
+// Order: diamond bonanza, piles for the first step, diamond veins, element
+// veins, second step, diamond-room fights, then any bonanza still unclaimed.
+
+int owned_anywhere(item it) {
+    return it == $item[none] ? 0 : item_amount(it) + closet_amount(it) + storage_amount(it) + equipped_amount(it);
+}
+
+// Step 1 saves for the 100-gem off-hand and the 1,000-gem Grimoire. Owning one
+// drops its price from the target, so buying it never looks like lost progress.
+int first_step(int el) {
+    int tier = 12424 + (el - 1) * 5;
+    boolean book = owned_anywhere(to_item(tier + 1)) > 0 || have_skill(to_skill(255 + el));
+    return (book ? 0 : 1000) + (owned_anywhere(to_item(tier)) > 0 ? 0 : 100);
+}
+
+int auto_gap(int el, boolean second) {
+    return max(0, first_step(el) + (second ? 10000 : 0) - gems_owned(el));
+}
+
+boolean first_step_done() {
+    for el from 2 to 6 if (auto_gap(el, false) > 0) return false;
+    return true;
+}
+
+// Owned digging tools add a gem to some veins.
+item vein_tool() {
+    foreach name in $strings[7-Foot Dwarven mattock, Mer-kin digpick, Dwarvish War Mattock] {
+        item it = to_item(name);
+        if (it != $item[none] && (item_amount(it) > 0 || equipped_amount(it) > 0) && can_equip(it)) return it;
+    }
+    return $item[none];
+}
+
+string [int] map_meta() {
+    string [int] manifest;
+    file_to_map(prefix() + "current.txt", manifest);
+    string [int] meta = split_string(manifest[0], ",");
+    if (count(meta) != 4 || to_int(meta[2]) <= 0) abort("No saved map. Run doombo map.");
+    return meta;
+}
+
+void auto_preview(int floor, boolean fights) {
+    string [int] meta = map_meta();
+    string [int] journal;
+    file_to_map(prefix() + "piles.txt", journal);
+    pile_history(journal);
+    string [int] visited;
+    file_to_map(prefix() + "harvest.txt", visited);
+    int [int] known;
+    file_to_map(prefix() + "requirements.txt", known);
+    int [int] veins;
+    int [int, int] piles;
+    int bonanzas = 0;
+    room [int] rooms;
+    for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
+        foreach id, r in rooms {
+            if (r.state != "fight") continue;
+            if (r.poi == "Gem Vein" && !(visited contains id)) veins[r.element_id] += 1;
+            else if (r.poi == "Giant Vein of Gems" && r.element_id == 1) bonanzas += 1;
+            else if (starts_with(r.poi, "Pile of ") && !(journal contains id)) piles[r.element_id, count(piles[r.element_id])] = id;
+        }
+    }
+    int left = max(0, my_adventures() - floor);
+    print("Map saved " + meta[3] + " UTC. " + left + " adventures to spend above " + floor + ".");
+    int [int] stock;
+    foreach el, name in regions {
+        stock[el] = gems_owned(el);
+        print(name + " " + to_item(12415 + el) + ": " + stock[el] + ", first step " + first_step(el) + ", then " + (first_step(el) + 10000) + ".");
+    }
+    boolean claim = can_collect();
+    print("Bonanza: " + (claim ? "open. " + bonanzas + " giant diamond veins on the map." : "not available."));
+    if (claim && left > 0) left -= 1;
+    int [int] taken;
+    foreach second in $booleans[false, true] {
+        boolean ready = true;
+        for el from 2 to 6 if (stock[el] < first_step(el)) ready = false;
+        if (second && !ready) break;
+        for el from 2 to 6 {
+            int gap = first_step(el) + (second ? 10000 : 0) - stock[el];
+            if (gap <= 0 || left <= 0) continue;
+            int reach = pile_projection(el) + pile_buffs(el, 999, false) + pile_potion_bonus(el);
+            int [int] sizes;
+            foreach i, id in piles[el] {
+                int size = known[id] > 0 ? known[id] * 2 : round((map_distance_squared(id) ** 0.5) / 10.0);
+                if (size <= reach * 2) sizes[count(sizes)] = size;
+            }
+            sort sizes by -value;
+            int used, gained;
+            foreach i, size in sizes {
+                if (i < taken[el]) continue;
+                if (gained >= gap || left <= 0) break;
+                used += 1;
+                left -= 1;
+                gained += size;
+            }
+            stock[el] += gained;
+            taken[el] += used;
+            print("Piles " + regions[el] + ": " + used + " adventures for about " + gained + " of " + gap + " needed. " +
+                count(sizes) + "/" + count(piles[el]) + " reachable at " + reach + " resistance.");
+        }
+        foreach el, name in regions {
+            // Diamonds have no piles and go straight to the second step.
+            if (second && el == 1) continue;
+            int gap = first_step(el) + (second || el == 1 ? 10000 : 0) - stock[el];
+            if (gap <= 0 || left <= 0 || veins[el] == 0) continue;
+            int used = min(min(left, veins[el]), ceil(gap / 4.0));
+            left -= used;
+            veins[el] -= used;
+            stock[el] += used * 4;
+            print("Veins " + name + ": " + used + " adventures for about " + (used * 4) + " of " + gap + " needed. " + (veins[el] + used) + " on the map.");
+        }
+    }
+    print(left == 0 ? "No adventures left for fights." : fights && burn_idle() ? "Fights: " + left + " adventures in the farthest diamond room." :
+        left + " adventures left over, no fights.");
+    item tool = vein_tool();
+    print("Vein tool: " + (tool == $item[none] ? "none owned." : to_string(tool) + ".") + " Infernal chisels: " + item_amount(to_item(12480)) + ".");
+    print("Estimates only. Nothing spent, equipped or cast. Pickaxes aren't part of auto yet.");
+}
+
+record auto_total {
+    int turns;
+    int gems;
+};
+
+int all_gems() {
+    int total = 0;
+    foreach el in regions total += gems_owned(el);
+    return total;
+}
+
+void auto_log(auto_total [string] totals, string source, int turns, int gems) {
+    totals[source].turns += turns - my_adventures();
+    totals[source].gems += all_gems() - gems;
+}
+
+// Repeat pile runs while they pay. Requirements learned in one round steer the next.
+void auto_piles(int floor, boolean second, auto_total [string] totals) {
+    for round_number from 1 to 10 {
+        clear(pile_targets);
+        int [int] known;
+        file_to_map(prefix() + "requirements.txt", known);
+        int learned = count(known);
+        int wanted = 0;
+        int widest = 0;
+        for el from 2 to 6 {
+            int gap = auto_gap(el, second);
+            pile_targets[el] = gems_owned(el) + gap;
+            wanted += ceil(gap / 40.0);
+            widest = max(widest, ceil(gap / 60.0));
+        }
+        if (wanted == 0 || my_adventures() <= floor) break;
+        int turns = my_adventures();
+        int gems = all_gems();
+        print("Auto: piles, up to " + min(wanted, turns - floor) + " adventures above " + floor + ".", "blue");
+        run_piles("gems run all " + min(9999, wanted) + " reserve " + floor + " scan " + min(40, max(5, widest)) + " buffs potions", map_meta());
+        auto_log(totals, "piles", turns, gems);
+        // A round without pickups still helps when it measured piles out of reach.
+        clear(known);
+        file_to_map(prefix() + "requirements.txt", known);
+        if (my_adventures() == turns && count(known) == learned) break;
+    }
+    clear(pile_targets);
+}
+
+// Return false when veins stop matching the map, so auto can end early.
+boolean auto_veins(int floor, int el, boolean second, auto_total [string] totals) {
+    while (auto_gap(el, second) > 0 && my_adventures() > floor) {
+        int turns = my_adventures();
+        int gems = all_gems();
+        int limit = min(turns - floor, max(1, ceil(auto_gap(el, second) / 8.0)));
+        print("Auto: " + regions[el] + " veins, up to " + limit + " adventures, short " + auto_gap(el, second) + ".", "blue");
+        harvest("farm veins " + floor + " " + limit + " " + regions[el], map_meta());
+        auto_log(totals, "veins", turns, gems);
+        if (harvest_state == "unverified") abort("Auto stopped: the last vein could not be verified.");
+        if (harvest_state == "stale") return false;
+        if (harvest_state != "limit" || my_adventures() == turns) return true;
+    }
+    return true;
+}
+
+boolean auto_bonanza(int floor, int region, auto_total [string] totals) {
+    if (!can_collect() || my_adventures() <= floor) return false;
+    int turns = my_adventures();
+    int gems = all_gems();
+    print("Auto: looking for a " + regions[region] + " bonanza.", "blue");
+    update_veins(true, true, region);
+    auto_log(totals, "bonanza", turns, gems);
+    return my_adventures() < turns;
+}
+
+void auto_run(string command) {
+    matcher args = create_matcher("^auto (?:(preview)(?: ([0-9]{1,5}))?|([0-9]{1,5})(?: max ([1-9][0-9]{0,4}))?)( nocombat)?$", command);
+    if (!find(args)) {
+        print("doombo auto preview [RESERVE] or doombo auto RESERVE [max ADVENTURES] [nocombat]");
+        return;
+    }
+    boolean fights = group(args, 5) == "";
+    if (group(args, 1) == "preview") {
+        auto_preview(to_int(group(args, 2)), fights);
+        return;
+    }
+    protect_rollover();
+    if (!encounter_idle()) abort("Finish your encounter or check character state before auto.");
+    int start = my_adventures();
+    int floor = to_int(group(args, 3));
+    if (group(args, 4) != "") floor = max(floor, start - to_int(group(args, 4)));
+    if (start <= floor) { print("Already at reserve."); return; }
+    if (!download_map(false)) print("Map not updated. Using the saved map.", "orange");
+    map_meta();
+    auto_total [string] totals;
+    boolean steady = true;
+    boolean checkpointed = false;
+    harvest_stale_limit = 12;
+    try {
+        auto_bonanza(floor, 1, totals);
+        // Keep one adventure for a bonanza until the end.
+        int hold = can_collect() ? 1 : 0;
+        auto_piles(floor + hold, false, totals);
+        item tool = vein_tool();
+        if (tool != $item[none] && equipped_amount(tool) == 0 && my_adventures() > floor + hold) {
+            if (!cli_execute("checkpoint")) abort("Cannot save outfit.");
+            checkpointed = true;
+            if (equip($slot[weapon], tool)) print("Wearing " + tool + " for veins.");
+        }
+        steady = auto_veins(floor + hold, 1, true, totals);
+        for el from 2 to 6 if (steady) steady = auto_veins(floor + hold, el, false, totals);
+        if (checkpointed) {
+            checkpointed = false;
+            if (!cli_execute("outfit checkpoint")) abort("Check outfit restoration.");
+        }
+        if (steady && first_step_done()) {
+            auto_piles(floor + hold, true, totals);
+            for el from 2 to 6 if (steady) steady = auto_veins(floor + hold, el, true, totals);
+        }
+        if (!steady) print("Veins no longer match the map. Ending early without fights.", "orange");
+        else if (my_adventures() > floor + hold) {
+            if (!fights) print("Piles and veins are done. No fights requested.");
+            else if (!burn_idle()) print("Overdrunk: no fights.", "orange");
+            else {
+                int turns = my_adventures();
+                int gems = all_gems();
+                print("Auto: fights in the farthest diamond room.", "blue");
+                burn_turns("burn " + (floor + hold) + " default " + (turns - floor - hold) + " doombo", map_meta());
+                auto_log(totals, "fights", turns, gems);
+            }
+        }
+        if (hold > 0 && !auto_bonanza(floor, 1, totals)) {
+            // No diamonds offered: take the gem with the largest gap.
+            boolean [int] tried;
+            for i from 2 to 6 {
+                int best = 0;
+                for el from 2 to 6 if (!(tried contains el) && (best == 0 || auto_gap(el, true) > auto_gap(best, true))) best = el;
+                tried[best] = true;
+                if (auto_bonanza(floor, best, totals) || !can_collect()) break;
+            }
+        }
+    } finally {
+        harvest_stale_limit = 4;
+        clear(pile_targets);
+        if (checkpointed && !cli_execute("outfit checkpoint")) print("Check outfit restoration.", "red");
+        foreach source, t in totals if (t.turns > 0)
+            print("Auto " + source + ": " + t.turns + " adventures, +" + t.gems + " gems, " + to_string(t.gems / to_float(t.turns), "%.1f") + " each.");
+        print("Auto finished. Adventures " + start + " -> " + my_adventures() + ".");
+        string gaps = "";
+        foreach el in regions gaps += (gaps == "" ? "" : ", ") + regions[el] + " " + auto_gap(el, el == 1 || first_step_done());
+        print("Still short: " + gaps + ".");
+    }
 }
 
 void main(string command) {
     command = replace_all(create_matcher("\\s+", to_lower_case(command)), " ");
     command = replace_all(create_matcher("^ | $", command), "");
     if (command == "drops") { zone_drops(); return; }
+    if (command == "auto" || starts_with(command, "auto ")) { auto_run(command); return; }
     if (command == "map" || command == "map full") { download_map(command == "map full"); return; }
     if (command == "help") { help_doombo(); return; }
     if (command == "plan" || starts_with(command, "goal")) { plan(command); return; }
@@ -2298,7 +2597,7 @@ void main(string command) {
     if (command == "update" || command == "check") {
         boolean pending = claim_status();
         offer_hint();
-        if (command == "update" || pending) update_veins(pending, false, true);
+        if (command == "update" || pending) update_veins(pending, false, 0);
         return;
     }
     matcher bonanza = create_matcher("^bonanza( any)?( override)?$", command);
@@ -2308,7 +2607,7 @@ void main(string command) {
         else if (have_effect($effect[A Date With Tomorrow]) > 0)
             print("Override: collecting costs one adventure and ends A Date With Tomorrow.", "orange");
         claim_status();
-        if (can_collect()) update_veins(true, true, group(bonanza, 1) != "");
+        if (can_collect()) update_veins(true, true, group(bonanza, 1) != "" ? 0 : 1);
         return;
     }
     if (command == "" || command == "status") { claim_status(); offer_hint(); }

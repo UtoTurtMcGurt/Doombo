@@ -49,6 +49,8 @@ try {
     $rows += '888456 fight dvq 1 The_Default_Vault -'
     # 60,0 is a diamond vein from an older batch than 11,0.
     $rows += '888504 fight dvq 1 The_Default_Vault -'
+    # Diamond gem veins 70,0 to 84,0.
+    888514..888528 | ForEach-Object { $rows += "$_ fight dvq 1 The_Default_Vault Gem_Vein" }
     $rows += '888455 fight hrq 2 The_Hot_Quarry -'
     888450..888459 | Where-Object { $_ -notin 888455,888456 } | ForEach-Object { $rows += "$_ dig - 0 Next_to_The_Cold_Quarry -" }
     $rows.Replace(' ',"`t").Replace('_',' ') | Set-Content "${prefix}_b_0.txt" -Encoding ascii
@@ -125,6 +127,20 @@ try {
         'mimic+noop:mimic donate'='Unverified donation of F Fleshpile'
         'mimic+again:mimic donate'='Mimic donations: 0 this run, 2/3 today.'
         'mimic donate'='No Chest Mimic.'
+        'reset:auto preview 100'='Estimates only. Nothing spent, equipped or cast.'
+        'books:auto preview 100'='first step 100, then 10100.'
+        'auto'='doombo auto preview [RESERVE]'
+        'auto 579'='Already at reserve.'
+        'date:auto 100'='Protecting A Date With Tomorrow'
+        'auto 100 max 1'='Auto piles: 1 adventures, +102 gems'
+        'auto 100'='Veins no longer match the map. Ending early without fights.'
+        'reset+steady+tool:auto 100 max 30'='Auto fights: '
+        'auto 100 max 3 nocombat'='No fights requested.'
+        'drunk:auto 100 max 3'='Overdrunk: no fights.'
+        'auto 100 max 3'='Auto fights: 3 adventures'
+        'reset+offer:auto 100 max 2'='Collected 1,000 Hell emerald at 12,0'
+        'later:auto 100 max 1'='Collected 1,000 Hell emerald at 60,0'
+        'last:auto 100 max 2 nocombat'='Collected 1,000 Hell emerald at 11,0'
         # These replace the fixture map, so they stay last.
         'feed:map full'='The download disagrees with the saved map.'
         'nomap:map full'=' UTC: 5 rooms, 2 walls, 7 rows in 2 page(s).'
@@ -147,7 +163,13 @@ try {
         if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
             ($key -eq 'update' -and ($out.IndexOf('NEW 12,0  batch 101  diamond') -lt 0 -or $out.IndexOf('NEW 12,0') -gt $out.IndexOf('NEW 11,0  batch 101  hot'))) -or
             ($key -match '^offer:(update|status)$' -and $out.Contains('Run doombo bonanza override')) -or
-            ($key -notin 'bonanza','offer+date:bonanza override','later+date:bonanza any override' -and $out -match '(?m)Collected 1,000') -or
+            ($key -notmatch 'reset.offer|^later:auto|^last:auto' -and $key -notin 'bonanza','offer+date:bonanza override','later+date:bonanza any override' -and $out -match '(?m)Collected 1,000') -or
+            ($key -match ':?auto' -and $key -notmatch 'preview' -and $out -match 'Adventures 579 -> [0-9]{1,2}\b') -or
+            ($key -match 'auto preview' -and $out.Contains('confirmed')) -or
+            ($key -eq 'reset:auto preview 100' -and (!$out.Contains('first step 1100, then 11100') -or !$out.Contains('Veins default: 15 adventures'))) -or
+            ($key -eq 'auto 100 max 1' -and !$out.Contains('Adventures 579 -> 578')) -or
+            ($key -eq 'auto 100' -and ($out.Contains('Auto: fights') -or !$out.Contains('Map not updated. Using the saved map.'))) -or
+            ($key -match 'steady' -and (!$out.Contains('Wearing 7-Foot Dwarven mattock') -or !$out.Contains('Adventures 579 -> 549') -or !$out.Contains('Auto veins: 16 adventures, +80 gems'))) -or
             ($key -eq 'plan' -and !$out.Contains('torment jacks (1), deviled ham (10)')) -or
             ($key -eq 'plan' -and !$out.Contains('Grimoire (1,000)')) -or
             ($key -eq 'stored:plan' -and $out.Contains('Largest gap: default')) -or

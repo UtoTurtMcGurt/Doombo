@@ -1,6 +1,8 @@
 int used=0;
 int gems=0;
 int rubies=0;
+int diamonds=0;
+string last_poi="";
 int emeralds=0;
 int oil=1;
 int oil_bonus=0;
@@ -27,6 +29,7 @@ boolean sim_use_skill(int n, skill s){
 int sim_my_inebriety(){return get_property("simOverdrunk")=="true" ? inebriety_limit()+1 : 0;}
 int [item] sim_get_inventory(){
  int [item] stock;
+ stock[to_item(12416)]=diamonds;
  stock[to_item(12418)]=gems;
  stock[to_item(12480)]=used;
  stock[$item[seal tooth]]=used;
@@ -73,6 +76,8 @@ boolean switch_familiar(familiar f){fam=f;return true;}
 boolean in_fight=false;
 int sim_current_round(){return in_fight?1:0;}
 int sim_item_amount(item it){
+ if(it==to_item(12416))return diamonds;
+ if(it==to_item("7-Foot Dwarven mattock"))return get_property("simTool")=="true"?1:0;
  if(it==to_item(12419))return emeralds;
  if(it==to_item(12488))return oil;
  if(it==to_item(12417))return rubies;
@@ -89,7 +94,8 @@ int sim_item_amount(item it){
 int sim_storage_amount(item it){return get_property("simStored")=="true" && it==to_item(12416) ? 7 : 0;}
 int sim_closet_amount(item it){return get_property("simStored")=="true" && it==to_item(12416) ? 3 : 0;}
 int sim_my_meat(){return cash;}
-boolean sim_have_skill(skill sk){return true;}
+// Grimoire skills 256-261 are unknown unless the books: flag is set.
+boolean sim_have_skill(skill sk){int n=to_int(sk);return n<256 || n>261 || get_property("simBooks")=="true";}
 int sim_have_effect(effect ef){if(ef==$effect[A Date With Tomorrow])return get_property("simDate")=="true"?1:0;return ef==$effect[Black Day] && black ? 1:0;}
 boolean sim_can_interact(){return true;}
 int sim_mall_price(item it){return 100;}
@@ -150,7 +156,10 @@ string map_feed(int since){
 string sim_visit_url(string url,boolean post){
  if(url=="crimbo26.php" && !post)return map_page();
  matcher feed_page=create_matcher("^crimbo26[.]php[?]action=updates&since=(0|5[0-9]{2})$",url);
- if(find(feed_page) && !post && get_property("simMap")=="true")return map_feed(to_int(group(feed_page,1)));
+ if(find(feed_page) && !post){
+   if(get_property("simMap")=="true")return map_feed(to_int(group(feed_page,1)));
+   if(group(feed_page,1)=="0")return "";
+ }
  if(url=="crimbo26.php?action=leave"){pending_el=0;return "";}
  if(post && url=="choice.php?pwd&whichchoice=1652&option=1"){
     if(pending_el==0 || pending_el!=wearing)abort("Unexpected pile request");
@@ -165,6 +174,10 @@ string sim_visit_url(string url,boolean post){
    return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[],"acchidden":[]}';
  if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;last_adv=url;in_fight=get_property("simMimic")=="true";return worn==to_item(10893) ? (contains_text(url,"pos=7,8") ? "Your lover's locket emits a brief pulse of warm light as a photo of your foes appears inside it." : "Your lover's locket emits a brief pulse of warm light as a photo of your foe appears inside it.") : "";}
  if(contains_text(url,"action=poi")&&!post){
+   last_poi=url;
+   // Default veins: 70,0 always pays. 71-84,0 pay only with the steady: flag.
+   if(contains_text(url,"pos=70,0") || (get_property("simSteady")=="true" && find(create_matcher("pos=(?:7[1-9]|8[0-4]),0",url))))
+     return '<form><input name=whichchoice value=1647><input name=option value=1><input value="Mine the Vein (1 Adventure)"></form>';
    boolean offer=get_property("simOffer")=="true";
    if((contains_text(url,"pos=11,0") || contains_text(url,"pos=60,0")) && my_ascensions()>801 && !offer)return "You already experienced a bonanza today.";
    if(contains_text(url,"pos=12,0") || (offer && (contains_text(url,"pos=11,0") || contains_text(url,"pos=60,0")))){
@@ -195,7 +208,7 @@ string sim_visit_url(string url,boolean post){
    used+=1;
    return "You take 1,000 gems. You acquire 1,000 Hell emeralds";
  }
- if(post && url=="choice.php?pwd&whichchoice=1647&option=1"){used+=1;gems+=5;return "ok";}
+ if(post && url=="choice.php?pwd&whichchoice=1647&option=1"){used+=1;if(find(create_matcher("pos=[78][0-9],0",last_poi)))diamonds+=5;else gems+=5;return "ok";}
  if(post && url=="choice.php?pwd&whichchoice=1646&option=1"){used+=1;cash+=1000;return "ok";}
  int price=(10000+1000*bought)*(black?80:90);
  if (contains_text(url,"action=digchoice")) wall=url;

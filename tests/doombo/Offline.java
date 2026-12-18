@@ -29,12 +29,24 @@ class Offline {
                 Preferences.setBoolean("simMimic", set.contains("mimic"));
                 Preferences.setBoolean("simNoop", set.contains("noop"));
                 Preferences.setBoolean("simMap", set.contains("feed") || set.contains("nomap"));
+                Preferences.setBoolean("simTool", set.contains("tool"));
+                Preferences.setBoolean("simBooks", set.contains("books"));
+                Preferences.setBoolean("simSteady", set.contains("steady"));
+                // reset: forget pickups, harvests and bonanzas made by earlier tests.
+                if (set.contains("reset")) {
+                    for (String name : new String[]{"piles", "harvest", "claims", "eligibility"})
+                        java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("data/doombo26_freedumb_" + name + ".txt"));
+                    java.nio.file.Files.writeString(java.nio.file.Path.of("data/doombo26_freedumb_piles.txt"), "888594\t20261201 3 8 16\n");
+                    java.nio.file.Files.writeString(java.nio.file.Path.of("data/doombo26_freedumb_harvest.txt"), "888595\t20261201/800\n");
+                    java.nio.file.Files.writeString(java.nio.file.Path.of("data/doombo26_freedumb_veins.txt"), "-1\t100\n888504\t99\n");
+                }
                 if (set.contains("nomap")) java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("data/doombo26_freedumb_current.txt"));
                 Preferences.setBoolean("simStored", set.contains("stored"));
                 Preferences.setBoolean("simDate", set.contains("date"));
-                Preferences.setBoolean("simOffer", set.contains("offer") || set.contains("later"));
+                Preferences.setBoolean("simOffer", set.contains("offer") || set.contains("later") || set.contains("last"));
                 // offer, later: third and fourth ascensions today whose bonanza is still open.
-                if (set.contains("later")) KoLCharacter.setAscensions(804);
+                if (set.contains("last")) KoLCharacter.setAscensions(805);
+                else if (set.contains("later")) KoLCharacter.setAscensions(804);
                 else if (set.contains("offer")) KoLCharacter.setAscensions(803);
                 else if (KoLCharacter.getAscensions() >= 803) KoLCharacter.setAscensions(802);
                 Preferences.setString("simHp", set.contains("lowhp") ? "1000" : "");

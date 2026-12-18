@@ -19,6 +19,11 @@ git checkout https://github.com/UtoTurtMcGurt/Doombo.git main
 Then run `doombo map` in the gCLI to download the labyrinth. Run it again when
 new areas open. The **Doombo** relay script can still import the map as a backup.
 
+## Automatic farming
+
+`doombo auto preview 100` shows the plan. `doombo auto 100` runs it and keeps 100
+adventures. See `docs/commands.md`.
+
 ## First commands
 
 These only read local state or inspect the game; none of them spend anything.
