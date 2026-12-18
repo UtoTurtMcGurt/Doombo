@@ -7,13 +7,29 @@ Run `doombo help` for syntax. Install and testing notes are in the [README](../R
 | Command | What it does |
 |---|---|
 | `doombo auto preview [RESERVE]` | Show stock, targets and the planned split of adventures. Spends, equips and casts nothing. |
-| `doombo auto RESERVE [max N] [nocombat]` | Run the plan. Stops at RESERVE, or after N adventures. |
+| `doombo auto RESERVE [max N] [nocombat] [nopicks]` | Run the plan. Stops at RESERVE, or after N adventures. |
 
-Order: update the map, diamond bonanza, piles until every element reaches its first step, piles until every element reaches its second step, diamond veins, veins for elements still short, then fights in the farthest diamond room. One adventure is held for the bonanza until the end; if no diamond vein offers one, it takes the gem with the largest gap.
+Order: update the map, pickaxes, diamond bonanza, piles until every element reaches its first step, piles until every element reaches its second step, diamond veins, veins for elements still short, then fights in the farthest diamond room. One adventure is held for the bonanza until the end; if no diamond vein offers one, it takes the gem with the largest gap.
 
 The first step is 1,100 of each gem: 100 for the off-hand and 1,000 for the Grimoire. Owning either one, or having used the Grimoire, removes its price. The second step adds 10,000. Diamonds go straight to the second step. These targets replace `doombo goal` for `auto` only.
 
-Pile runs use owned resistance skills and potions. Veins use an owned 7-Foot Dwarven mattock, Mer-kin digpick or Dwarvish War Mattock. Running out of a source is a normal end. An unverified pickup, or an unsafe character state, stops the command. `auto` doesn't buy anything, and it doesn't buy or dig with pickaxes yet.
+Pile runs use owned resistance skills and potions. Veins use an owned 7-Foot Dwarven mattock, Mer-kin digpick or Dwarvish War Mattock. Running out of a source is a normal end. An unverified pickup, or an unsafe character state, stops the command.
+
+### Pickaxes in `auto`
+
+`auto` buys up to 3 Crimbonium pickaxes a leg from Uncle P and digs them, along with up to 3 you already own. Digging uses no adventures. `nopicks` skips this step. `max N` limits adventures only, so it doesn't stop purchases.
+
+- **Limits per leg:** 1,000,000 Meat a pick and 2,800,000 in total, coupons included. Picks bought by hand or with `mine run` count. Running `auto` again doesn't raise the allowance.
+- **Daily cap:** 6, enough for two legs. A cap set with `doombo mine cap` applies instead.
+- **Discounts:** Five Finger Discount, discount pants and post-holiday sale coupons. Never sleaze jelly or toast.
+- **Walls:** next to elemental areas whose Proclamation you don't have, farthest from the centre first. Once you have all five, diamond areas. After a rare find it digs the neighbouring walls.
+- **Windfall:** if a dig gives 11 or 111 picks, digging stops. `auto` leaves more than 3 held picks alone until you dig them with `doombo mine run 0 0 N`.
+- **Failures:** an unverifiable price, a bad wall or no walls only ends the digging. An unverified purchase or a changed character state stops `auto`.
+
+| Command | What it does |
+|---|---|
+| `doombo mine proclaimed hot cold` | Mark Proclamations you already used, so those areas are skipped. Owned ones are found automatically. |
+| `doombo mine proclaimed none` | Clear the list. |
 
 ## Elemental pile farming
 

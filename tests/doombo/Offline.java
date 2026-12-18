@@ -13,6 +13,9 @@ class Offline {
             // KoLmafia learns the used Grimoires only when the player gets one.
             for (int i = 1; i <= 6; i++)
                 net.sourceforge.kolmafia.persistence.ItemDatabase.registerItem(12500 + i, "used book " + i, "9990" + i);
+            for (int i = 12514; i <= 12518; i++)
+                if (net.sourceforge.kolmafia.persistence.ItemDatabase.getItemName(i) == null)
+                    net.sourceforge.kolmafia.persistence.ItemDatabase.registerItem(i, "test proclamation " + i, "9980" + i);
             var parser = new Parser(new File("scripts/doombo.ash"), new HashMap<>());
             parser.parse();
             if (!parser.getDiagnostics().isEmpty()) throw new Error(parser.getDiagnostics().toString());
@@ -35,6 +38,18 @@ class Offline {
                 Preferences.setBoolean("simNoop", set.contains("noop"));
                 Preferences.setBoolean("simMap", set.contains("feed") || set.contains("nomap"));
                 Preferences.setBoolean("simTool", set.contains("tool"));
+                // fresh: a new leg for pickaxes. one, two: picks already bought by hand.
+                if (set.contains("fresh")) {
+                    for (String name : new String[]{"purchases", "legpicks", "walls", "clusters"})
+                        java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("data/doombo26_freedumb_" + name + ".txt"));
+                    Preferences.setString("doomboDailyPickCap", "");
+                }
+                Preferences.setString("simBought", set.contains("two") ? "2" : set.contains("one") ? "1" : "0");
+                Preferences.setBoolean("simDecree", set.contains("decree"));
+                Preferences.setBoolean("simFind", set.contains("find"));
+                Preferences.setBoolean("simShut", set.contains("shut"));
+                Preferences.setBoolean("simHoard", set.contains("hoard"));
+                Preferences.setBoolean("simStuck", set.contains("stuck"));
                 Preferences.setBoolean("simUsed", set.contains("used"));
                 Preferences.setBoolean("simBooks", set.contains("books"));
                 Preferences.setBoolean("simSteady", set.contains("steady"));

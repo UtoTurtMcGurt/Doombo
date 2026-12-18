@@ -76,6 +76,8 @@ boolean switch_familiar(familiar f){fam=f;return true;}
 boolean in_fight=false;
 int sim_current_round(){return in_fight?1:0;}
 int sim_item_amount(item it){
+ // decree: the hot Proclamation is owned. find: the first dig turns it up.
+ if(to_int(it)==12514)return get_property("simDecree")=="true" || (get_property("simFind")=="true" && shards>0)?1:0;
  if(to_int(it)>=12501 && to_int(it)<=12506)return get_property("simUsed")=="true"?1:0;
  if(it==to_item(12416))return diamonds;
  if(it==to_item("7-Foot Dwarven mattock"))return get_property("simTool")=="true"?1:0;
@@ -84,7 +86,7 @@ int sim_item_amount(item it){
  if(it==to_item(12417))return rubies;
  if(it==to_item(12418))return gems;
  if(it==to_item(12480))return used;
- if(it==to_item(12415))return picks;
+ if(it==to_item(12415))return picks+(get_property("simHoard")=="true"?12:0);
  if(it==to_item(12463))return shards;
  if(it==$item[designer sweatpants])return 1;
  if(it==to_item(10893))return get_property("simLocket")=="true" ? 1 : 0;
@@ -211,13 +213,14 @@ string sim_visit_url(string url,boolean post){
  }
  if(post && url=="choice.php?pwd&whichchoice=1647&option=1"){used+=1;if(find(create_matcher("pos=[78][0-9],0",last_poi)))diamonds+=5;else gems+=5;return "ok";}
  if(post && url=="choice.php?pwd&whichchoice=1646&option=1"){used+=1;cash+=1000;return "ok";}
- int price=(10000+1000*bought)*(black?80:90);
+ int price=(10000+1000*(bought+to_int(get_property("simBought"))))*(95-(worn==$item[designer sweatpants]?5:0)-(black?10:0));
  if (contains_text(url,"action=digchoice")) wall=url;
  if (starts_with(url,"crimbo26.php?action=digchoice")) return picks==0?"Road Closed You have no Crimbonium pickaxes":'Road Closed <form><input name=whichchoice value=1650><input name=option value=1><input value="Dig through the crystal"></form>';
+ if (url=="shop.php?whichshop=unclep" && get_property("simShut")=="true")return "closed";
  if (url=="shop.php?whichshop=unclep")return '<tr rel="1761"><td>Crimbonium pickaxe</td><td>'+price+' Meat</td></tr>';
  if (post && contains_text(url,"whichrow=1761")){cash-=price;bought+=1;picks+=1;black=false;return "bought";}
  if (post && url=="choice.php?pwd&whichchoice=1650&option=1"){
-   if(contains_text(wall,"pos=6,0"))return "Unknown result pwd=neverprintthis";
+   if(get_property("simStuck")=="true" || contains_text(wall,"pos=6,0"))return "Unknown result pwd=neverprintthis";
    if(contains_text(wall,"pos=7,0"))return "That wall is already open.";
    // Live wording, 2026-12-17: another player opened the wall after the map import.
    if(contains_text(wall,"pos=9,0"))return "Results: Somebody already broke through there. Adventure Again: Back to the Endless Hell Labyrinth";
