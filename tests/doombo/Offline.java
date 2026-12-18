@@ -29,10 +29,11 @@ class Offline {
                 Preferences.setBoolean("simMimic", set.contains("mimic"));
                 Preferences.setBoolean("simNoop", set.contains("noop"));
                 Preferences.setBoolean("simDate", set.contains("date"));
-                Preferences.setBoolean("simOffer", set.contains("offer"));
-                // offer: a third ascension today whose bonanza is still open.
-                if (set.contains("offer")) KoLCharacter.setAscensions(803);
-                else if (KoLCharacter.getAscensions() == 803) KoLCharacter.setAscensions(802);
+                Preferences.setBoolean("simOffer", set.contains("offer") || set.contains("later"));
+                // offer, later: third and fourth ascensions today whose bonanza is still open.
+                if (set.contains("later")) KoLCharacter.setAscensions(804);
+                else if (set.contains("offer")) KoLCharacter.setAscensions(803);
+                else if (KoLCharacter.getAscensions() >= 803) KoLCharacter.setAscensions(802);
                 Preferences.setString("simHp", set.contains("lowhp") ? "1000" : "");
                 KoLmafia.forceContinue();
                 var script = new AshRuntime();

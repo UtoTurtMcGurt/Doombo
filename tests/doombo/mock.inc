@@ -140,8 +140,8 @@ string sim_visit_url(string url,boolean post){
  if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;last_adv=url;in_fight=get_property("simMimic")=="true";return worn==to_item(10893) ? (contains_text(url,"pos=7,8") ? "Your lover's locket emits a brief pulse of warm light as a photo of your foes appears inside it." : "Your lover's locket emits a brief pulse of warm light as a photo of your foe appears inside it.") : "";}
  if(contains_text(url,"action=poi")&&!post){
    boolean offer=get_property("simOffer")=="true";
-   if(contains_text(url,"pos=11,0") && my_ascensions()>801 && !offer)return "You already experienced a bonanza today.";
-   if(contains_text(url,"pos=12,0") || (offer && contains_text(url,"pos=11,0"))){
+   if((contains_text(url,"pos=11,0") || contains_text(url,"pos=60,0")) && my_ascensions()>801 && !offer)return "You already experienced a bonanza today.";
+   if(contains_text(url,"pos=12,0") || (offer && (contains_text(url,"pos=11,0") || contains_text(url,"pos=60,0")))){
      if(my_ascensions()>801 && !offer)return "You already experienced a bonanza today.";
      return "You found a huge vein of gems! It's a real bonanza! Adventure Again: <input name=whichchoice value=1658><input name=option value=1>Take a Bunch (1 Adventure)";
    }

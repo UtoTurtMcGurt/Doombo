@@ -219,10 +219,11 @@ void check_eligibility(int [int] hits, boolean collect) {
         if (collect && outcome == "" && (results contains attempt) && !handling_choice() && current_round() == 0) continue;
         return;
     }
-    print("No untested visible vein. Run doombo update again after more discoveries.");
+    print("No untested vein left to check. Nothing collected. Reimport the map or run doombo update after more discoveries.");
 }
 
-void update_veins(boolean inspect, boolean collect) {
+// any_gem false: collect only from veins the saved map places in the Default (diamond) region.
+void update_veins(boolean inspect, boolean collect, boolean any_gem) {
     string filename = prefix() + "veins.txt";
     int [int] feed;
     file_to_map(filename, feed);
@@ -297,8 +298,8 @@ void update_veins(boolean inspect, boolean collect) {
         }
         hits[count(hits)] = id;
     }
-    // Fresh veins are bigger, so newest batch stays the primary key. Within a
-    // batch prefer diamonds, then distance. The feed row has no element, so
+    // Known diamond veins come first whatever their batch, newest first. The
+    // rest follow by newest batch, then distance. The feed row has no element, so
     // the region comes from the saved snapshot when the room is in it.
     boolean [int] wanted;
     foreach rank, id in hits wanted[id] = true;
@@ -308,6 +309,7 @@ void update_veins(boolean inspect, boolean collect) {
     sort hits by -vein_distance_squared(value);
     sort hits by vein_region_rank(region, value);
     sort hits by -feed[value];
+    sort hits by (vein_region_rank(region, value) == 0 ? 0 : 1);
     print((count(fresh) - hidden) + " new candidates, " + hidden + " new spent/hidden. " + count(hits) + " tracked candidates. Gem counts unknown.");
     foreach rank, id in hits {
         if (rank >= 20 && !fresh[id]) continue;
@@ -316,6 +318,16 @@ void update_veins(boolean inspect, boolean collect) {
             "  distance " + round(vein_distance_squared(id) ** 0.5));
     }
     if (more) print("More pages remain. Repeat the command to continue.", "orange");
+    else if (inspect && collect && !any_gem) {
+        int [int] diamonds;
+        int unknown = 0;
+        foreach rank, id in hits {
+            if (vein_region_rank(region, id) == 0) diamonds[count(diamonds)] = id;
+            else if (!(region contains id)) unknown += 1;
+        }
+        if (count(diamonds) > 0) check_eligibility(diamonds, true);
+        else print("No known diamond vein. Nothing collected. " + unknown + " veins have no region yet: reimport the map to label them, or run doombo bonanza any to accept any gem.", "orange");
+    }
     else if (inspect) check_eligibility(hits, collect);
 }
 
@@ -1570,7 +1582,7 @@ void help_doombo() {
     print("Mimic: mimic reports eggs and the bank; burn ... mimic lays eggs of demons the bank still needs; mimic donate donates them via c2t_megg.");
     print("Locket: locket shows registered demons. Burns wear an owned locket while a room has unregistered demons; burn RESERVE locket [MAX] routes to them.");
     print("Farm: farm veins|meat RESERVE MAX_VISITS [REGION]. Inspect other POIs first. Search by name with doombo NAME.");
-    print("Bonanza: update, check, bonanza list. Only bonanza collects.");
+    print("Bonanza: update, check, bonanza list. Only bonanza collects, and only Hell diamonds. bonanza any accepts any gem.");
     print("bonanza override: collect even if it ends A Date With Tomorrow.");
     print("Sea adapter: sea [rotate|balance|REGION] [OUTPUT] turns=N. Bare sea is a preview.");
     print("Mining: mine, mine cap 0-10, mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION] [adjacent]");
@@ -1979,16 +1991,17 @@ void main(string command) {
     if (command == "update" || command == "check") {
         boolean pending = claim_status();
         offer_hint();
-        if (command == "update" || pending) update_veins(pending, false);
+        if (command == "update" || pending) update_veins(pending, false, true);
         return;
     }
-    if (command == "bonanza" || command == "bonanza override") {
+    matcher bonanza = create_matcher("^bonanza( any)?( override)?$", command);
+    if (find(bonanza)) {
         // The override covers this one collection. Every other command stays protected.
-        if (command == "bonanza") protect_rollover();
+        if (group(bonanza, 2) == "") protect_rollover();
         else if (have_effect($effect[A Date With Tomorrow]) > 0)
             print("Override: collecting costs one adventure and ends A Date With Tomorrow.", "orange");
         claim_status();
-        if (can_collect()) update_veins(true, true);
+        if (can_collect()) update_veins(true, true, group(bonanza, 1) != "");
         return;
     }
     if (command == "" || command == "status") { claim_status(); offer_hint(); }
