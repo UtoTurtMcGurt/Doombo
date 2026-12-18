@@ -28,7 +28,7 @@ boolean claim_status() {
     }
     foreach key in claims {
         if (starts_with(key, day + "/") && to_int(substring(key, length(day) + 1)) < my_ascensions()) {
-            print("Claimed before ascension today. Eligibility pending (doombo update).", "orange");
+            print("Claimed before ascension today. Eligibility pending. doombo update checks, doombo bonanza collects.", "orange");
             return true;
         }
     }
@@ -115,6 +115,16 @@ string vein_result(string html) {
         contains_text(plain, "exhausted") || contains_text(plain, "nothing left"))
         return "";
     return "OFFER SHOWN - no daily warning seen. Reset unconfirmed until collection.";
+}
+
+// An offer seen by a check is not collected. Say how to take it.
+void offer_hint() {
+    string [string] results;
+    file_to_map(prefix() + "eligibility.txt", results);
+    if (!starts_with(results[today_to_string() + "/" + my_ascensions()], "OFFER SHOWN")) return;
+    if (have_effect($effect[A Date With Tomorrow]) > 0)
+        print("Not collected. Run doombo bonanza override to collect. It costs one adventure and ends A Date With Tomorrow.", "orange");
+    else print("Not collected. Run doombo bonanza to collect. It costs one adventure.", "orange");
 }
 
 boolean can_collect() {
@@ -205,6 +215,7 @@ void check_eligibility(int [int] hits, boolean collect) {
         else if (contains_text(html, "A Giant Vein of Gems")) results[attempt] = "Inconclusive at " + xy;
         print("Bonanza check at " + xy + "  " + (outcome == "" ? "Inconclusive." : outcome));
         if (!map_to_file(results, filename)) abort("Could not save bonanza check.");
+        if (!collect) offer_hint();
         if (collect && outcome == "" && (results contains attempt) && !handling_choice() && current_round() == 0) continue;
         return;
     }
@@ -1560,6 +1571,7 @@ void help_doombo() {
     print("Locket: locket shows registered demons. Burns wear an owned locket while a room has unregistered demons; burn RESERVE locket [MAX] routes to them.");
     print("Farm: farm veins|meat RESERVE MAX_VISITS [REGION]. Inspect other POIs first. Search by name with doombo NAME.");
     print("Bonanza: update, check, bonanza list. Only bonanza collects.");
+    print("bonanza override: collect even if it ends A Date With Tomorrow.");
     print("Sea adapter: sea [rotate|balance|REGION] [OUTPUT] turns=N. Bare sea is a preview.");
     print("Mining: mine, mine cap 0-10, mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION] [adjacent]");
 }
@@ -1966,16 +1978,20 @@ void main(string command) {
     }
     if (command == "update" || command == "check") {
         boolean pending = claim_status();
+        offer_hint();
         if (command == "update" || pending) update_veins(pending, false);
         return;
     }
-    if (command == "bonanza") {
-        protect_rollover();
+    if (command == "bonanza" || command == "bonanza override") {
+        // The override covers this one collection. Every other command stays protected.
+        if (command == "bonanza") protect_rollover();
+        else if (have_effect($effect[A Date With Tomorrow]) > 0)
+            print("Override: collecting costs one adventure and ends A Date With Tomorrow.", "orange");
         claim_status();
         if (can_collect()) update_veins(true, true);
         return;
     }
-    if (command == "" || command == "status") claim_status();
+    if (command == "" || command == "status") { claim_status(); offer_hint(); }
     if (command == "rares") rare_inventory();
     if (command == "mimic") { mimic_report(); return; }
     if (command == "mimic donate") { mimic_donate(); return; }

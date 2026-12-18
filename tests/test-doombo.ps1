@@ -62,6 +62,13 @@ try {
         'bonanza'='Collected 1,000 Hell emerald'
         'status'='Already claimed this ascension'
         'check'='BLOCKED - the daily bonanza limit is active'
+        'offer:update'='Run doombo bonanza to collect.'
+        'offer:status'='Run doombo bonanza to collect.'
+        'offer+date:update'='Run doombo bonanza override to collect.'
+        'offer+date:bonanza'='Protecting A Date With Tomorrow'
+        'offer+date:bonanza override'='Collected 1,000 Hell emerald'
+        'offer:bonanza override'='Already claimed this ascension today'
+        'date:burn 50 cold 1'='Protecting A Date With Tomorrow'
         'gems inspect 573,541'='No choice submitted. Adventures 579 -> 579'
         'gems inspect 573,538'='573,538 The Nippy Glacier Jail: pile collected '
         'inspect 3,0'='3,0: no point of interest in the saved map'
@@ -124,6 +131,8 @@ try {
         $out=[string]$results[$key]
         if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
             ($key -eq 'update' -and ($out.IndexOf('NEW 12,0  batch 101  diamond') -lt 0 -or $out.IndexOf('NEW 12,0') -gt $out.IndexOf('NEW 11,0  batch 101  hot'))) -or
+            ($key -match '^offer:(update|status)$' -and $out.Contains('Run doombo bonanza override')) -or
+            ($key -notin 'bonanza','offer+date:bonanza override' -and $out -match '(?m)Collected 1,000') -or
             ($key -eq 'gems inspect 573,538' -and !$out.Contains(', +102 gems. Nothing to inspect.')) -or
             ($key -eq 'gems inspect 573,541' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
             ($key -notmatch '^locket:' -and $out.Contains('Wearing Combat Lover')) -or

@@ -87,7 +87,7 @@ int sim_item_amount(item it){
 }
 int sim_my_meat(){return cash;}
 boolean sim_have_skill(skill sk){return true;}
-int sim_have_effect(effect ef){return ef==$effect[Black Day] && black ? 1:0;}
+int sim_have_effect(effect ef){if(ef==$effect[A Date With Tomorrow])return get_property("simDate")=="true"?1:0;return ef==$effect[Black Day] && black ? 1:0;}
 boolean sim_can_interact(){return true;}
 int sim_mall_price(item it){return 100;}
 int sim_buy(int n,item it,int cap){cash-=100;tickets+=1;return 1;}
@@ -139,9 +139,10 @@ string sim_visit_url(string url,boolean post){
    return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[],"acchidden":[]}';
  if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;last_adv=url;in_fight=get_property("simMimic")=="true";return worn==to_item(10893) ? (contains_text(url,"pos=7,8") ? "Your lover's locket emits a brief pulse of warm light as a photo of your foes appears inside it." : "Your lover's locket emits a brief pulse of warm light as a photo of your foe appears inside it.") : "";}
  if(contains_text(url,"action=poi")&&!post){
-   if(contains_text(url,"pos=11,0") && my_ascensions()>801)return "You already experienced a bonanza today.";
-   if(contains_text(url,"pos=12,0")){
-     if(my_ascensions()>801)return "You already experienced a bonanza today.";
+   boolean offer=get_property("simOffer")=="true";
+   if(contains_text(url,"pos=11,0") && my_ascensions()>801 && !offer)return "You already experienced a bonanza today.";
+   if(contains_text(url,"pos=12,0") || (offer && contains_text(url,"pos=11,0"))){
+     if(my_ascensions()>801 && !offer)return "You already experienced a bonanza today.";
      return "You found a huge vein of gems! It's a real bonanza! Adventure Again: <input name=whichchoice value=1658><input name=option value=1>Take a Bunch (1 Adventure)";
    }
    if(contains_text(url,"573,541"))return "A Pile of Cold Gems (requires 52 cold resistance)";
@@ -164,7 +165,7 @@ string sim_visit_url(string url,boolean post){
    return '<form><input name=whichchoice value=1649><input name=option value=1><input value="Hand it Over (1)"></form>';
  }
  if(post && url=="choice.php?whichchoice=1658&option=1&pwd"){
-   if(my_ascensions()!=801)abort("Unexpected second bonanza");
+   if(my_ascensions()!=801 && get_property("simOffer")!="true")abort("Unexpected second bonanza");
    used+=1;
    return "You take 1,000 gems. You acquire 1,000 Hell emeralds";
  }
