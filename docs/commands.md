@@ -4,7 +4,9 @@ Run `doombo help` for syntax. Install and testing notes are in the [README](../R
 
 ## Elemental pile farming
 
-Refresh the map in the Doombo relay importer when new areas open. The scanner reads that snapshot, skips today's logged pickups, and checks live prompts. A preview can open and leave choices and cache requirements. It never equips gear, casts, consumes items or collects.
+Run `doombo map` before farming or mining, and after new areas open. It downloads only what changed since the last run; `doombo map full` starts over. It reads pages and spends nothing. Each download is checked against the saved map: if the rooms disagree, the saved map is kept, and if only the walls disagree, the saved map's unopened walls are kept. Rooms behind a closed guard tower are saved as locked. The relay importer still works as a backup.
+
+The pile scanner reads the saved map, skips today's logged pickups, and checks live prompts. A preview can open and leave choices and cache requirements. It never equips gear, casts, consumes items or collects.
 
 | Command | Effect |
 |---|---|
@@ -33,7 +35,7 @@ Every submission requires the correct element, gem, choice 1652 and pickup optio
 | `doombo burn 50 cold 5 doombo zone quarry` | Target the best bold match in a Cold Quarry for infernal chisels and show event drops. |
 | `doombo burn output doombo` | Save a per-character output default. Options are `quiet`, `all`, `doombo` and `gems`. A trailing output mode overrides it for one run. |
 | `doombo plan` | Show gem inventory, shop items, shortages, shards and claim status. |
-| `doombo goal cold 100` | Set the sapphire inventory target. Use `all` to set all six targets. |
+| `doombo goal cold 100` | Set the sapphire target. Inventory, closet and storage count. Use `all` to set all six targets. |
 | `doombo burn 50 goals 10 doombo` | Prioritize the largest remaining gap. Stop when routed goals are met or a limit is reached. |
 | `doombo drops` | List 26 zone drops, inventory and example commands. |
 | `doombo farm veins 50 3 cold` | Collect up to three ordinary Cold veins. Expect a turn per success. |
@@ -49,7 +51,7 @@ The ordinary vein and mound commands verify a matching live form, the recorded o
 
 ## Mining
 
-Run `doombo mine` for a live price, inventory, daily counter and wall inspection. This does not buy or dig. The saved map comes from the Doombo relay importer. Refresh it if too many walls have already been opened.
+Run `doombo mine` for a live price, inventory, daily counter and wall inspection. This does not buy or dig. The saved map comes from `doombo map`. Refresh it if too many walls have already been opened.
 
 | Command | Effect |
 |---|---|
@@ -91,7 +93,7 @@ Donations use the third-party c2t_megg script, which must be installed. Its list
 These come from player reports in the event channel and the KoL wiki. Treat the unconfirmed ones as working assumptions.
 
 - **Second bonanza after ascending.** The giant vein bonanza is once per day per ascension, so you can collect again after ascending the same day. Doombo keys its claim record by day and ascension count, so `doombo bonanza` already allows the second claim. `doombo update` only checks, and says so when it sees an offer.
-- **Bonanza collects diamonds only.** `doombo bonanza` tries veins the saved map places in the Default region, newest first. If none has an offer it collects nothing. `doombo bonanza any` accepts any gem. Reimport the map first so new veins have a region.
+- **Bonanza collects diamonds only.** `doombo bonanza` tries veins the saved map places in the Default region, newest first. If none has an offer it collects nothing. `doombo bonanza any` accepts any gem. Run `doombo map` first so new veins have a region.
 - **Bonanza and A Date With Tomorrow.** Collecting costs one adventure, which ends the effect, so `doombo bonanza` refuses while it is active. `doombo bonanza override` collects anyway. It applies to that one collection only.
 - **Abuela's chrysalis takes all your Helletite** the moment you click it, with no confirmation prompt. Doombo never visits it. Contribute by hand only when you mean to hand over everything.
 - **Combat gem drops scale with distance** from the centre: roughly 26% near it and 48–100% far out. Burns and the `gems` report pick the farthest room among those with the same bold score. Event item drops appear to decay per item type the more you farm them, but nobody has measured it yet.

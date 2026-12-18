@@ -85,6 +85,9 @@ int sim_item_amount(item it){
  if(it==$item[post-holiday sale coupon])return tickets;
  return 0;
 }
+// stored: gems left in Hagnk's and the closet by an ascension.
+int sim_storage_amount(item it){return get_property("simStored")=="true" && it==to_item(12416) ? 7 : 0;}
+int sim_closet_amount(item it){return get_property("simStored")=="true" && it==to_item(12416) ? 3 : 0;}
 int sim_my_meat(){return cash;}
 boolean sim_have_skill(skill sk){return true;}
 int sim_have_effect(effect ef){if(ef==$effect[A Date With Tomorrow])return get_property("simDate")=="true"?1:0;return ef==$effect[Black Day] && black ? 1:0;}
@@ -124,7 +127,30 @@ string [int] sim_session_logs(int days){
     "crimbo26.php?action=poi&pos=573,538&page=1\nEncounter: A Pile of Cold Gems\nTook choice 1652/1: Pick them Up (1)\nchoice.php?pwd&whichchoice=1652&option=1\nYou acquire Hell sapphire (102)\n";
  return log;
 }
+// A small feed: A joins B (east) and C (north, the row below). B and C each have
+// one unopened wall. One vein is used, one room sits behind a closed tower.
+string map_page(){
+ string words="";
+ foreach key in $strings[all_3,physical_1,physical_2,hot_1,hot_2,cold_1,cold_2,stench_1,stench_2,spooky_1,spooky_2,sleaze_1,sleaze_2]{
+   string list="";
+   for i from 0 to 25 list+=(i==0?"":",")+'"'+char_at("abcdefghijklmnopqrstuvwxyz",i)+(i==9?"\\u00f6k":"ord's")+'"';
+   words+=(words==""?"":",")+'"'+key+'":['+list+']';
+ }
+ return "<script>\nvar WORDS = {"+words+"};\nvar LIVE = {\"since\":600};\n</script>";
+}
+string map_feed(int since){
+ string lists='"towers":{"1022000":[0,0]},"spent":[1021000],"acchidden":[]}';
+ if(since==0)return '{"seq":500,"rooms":[[1021844,25,3826,0,"",0,""],[1021845,83,3826,7,"Pile of Cold Gems",0,"x.gif"],[1023177,41,3826,13,"",0,""]],"more":true}';
+ if(since==500)return '{"seq":600,"rooms":[[1021000,2,0,3,"",0,""],[1022000,1,1,10,"",0,""],[1022001,17,2,3,"",1022000,""],[1021100,6,9,15,"",0,""]],"more":false,'+lists;
+ if(since==550)return '{"seq":610,"rooms":[[1021846,81,3826,13,"",0,""]],"more":false,'+lists;
+ if(since==560)return '{"seq":620,"rooms":[[1023177,33,3826,13,"",0,""]],"more":false,'+lists;
+ abort("Unexpected map page "+since);
+ return "";
+}
 string sim_visit_url(string url,boolean post){
+ if(url=="crimbo26.php" && !post)return map_page();
+ matcher feed_page=create_matcher("^crimbo26[.]php[?]action=updates&since=(0|5[0-9]{2})$",url);
+ if(find(feed_page) && !post && get_property("simMap")=="true")return map_feed(to_int(group(feed_page,1)));
  if(url=="crimbo26.php?action=leave"){pending_el=0;return "";}
  if(post && url=="choice.php?pwd&whichchoice=1652&option=1"){
     if(pending_el==0 || pending_el!=wearing)abort("Unexpected pile request");

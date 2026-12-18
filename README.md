@@ -1,7 +1,7 @@
 # Doombo
 
 Doombo is a KoLmafia script for the Crimbo 2026 Endless Hell Labyrinth. It
-maps the labyrinth from the relay browser, then reports and farms from that
+downloads the labyrinth map, then reports and farms from that
 saved map: bold-room combat burns, gem veins and Meat mounds, elemental gem
 piles, Crimbonium pickaxe mining, and the daily gem bonanza.
 
@@ -16,8 +16,8 @@ donates Helletite.
 git checkout https://github.com/UtoTurtMcGurt/Doombo.git main
 ```
 
-Then open the relay browser, choose **Doombo** from the relay script menu and
-press **Import full map**. Re-import when new areas open.
+Then run `doombo map` in the gCLI to download the labyrinth. Run it again when
+new areas open. The **Doombo** relay script can still import the map as a backup.
 
 ## First commands
 
@@ -39,7 +39,7 @@ rules and examples.
 | Path | Purpose |
 |---|---|
 | `scripts/doombo.ash` | The gCLI script |
-| `relay/relay_Doombo.ash` | Relay page that imports the labyrinth map |
+| `relay/relay_Doombo.ash` | Backup relay page that imports the labyrinth map |
 | `data/doombo-map.js` | Browser-side map reader used by the relay page |
 | `tests/` | Offline test suite (no game connection, no spending) |
 
