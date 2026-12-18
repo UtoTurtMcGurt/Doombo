@@ -143,6 +143,25 @@ try {
         'reset+offer:auto 100 max 2'='Collected 1,000 Hell emerald at 12,0'
         'later:auto 100 max 1'='Collected 1,000 Hell emerald at 60,0'
         'last:auto 100 max 2 nocombat'='Collected 1,000 Hell emerald at 11,0'
+        # Pickaxes in auto: hot walls are farthest out, and 20,5 hides a windfall.
+        'fresh:auto preview 100'='Pickaxes: 0 owned, 0/3 bought this leg. Can buy 3 for about 2,640,200 Meat.'
+        'fresh+decree:auto 100 max 1 nocombat'='Auto pickaxes: 3 digs, 3 bought, 2640200 Meat spent.'
+        'decree:auto 100 max 1 nocombat'='Pickaxes: 0 owned, 3/3 bought this leg. Can buy 0'
+        'offer:auto preview 100'='0/3 bought this leg. Can buy 3'
+        'mine cap 4'='Daily paid pick cap: 4'
+        'offer:auto preview 101'='The daily cap of 4 picks limits this leg.'
+        'fresh+one:auto preview 100'='1/3 bought this leg. Can buy 2 for about 1,840,100 Meat. Spent this leg: about 900,000'
+        'fresh+two:auto preview 100'='The next pick would pass a Meat limit.'
+        'fresh:auto 100 max 1 nocombat'='Pickaxe windfall! Digging stopped with 11 picks in hand.'
+        'fresh+hoard:auto 100 max 1 nocombat'='Auto leaves them alone.'
+        'fresh+find:auto 100 max 1 nocombat'='Proclamation found. Choosing new walls.'
+        'fresh+shut:auto 100 max 1 nocombat'='no picks will be bought.'
+        'fresh+stuck:auto 100 max 1 nocombat'='Unverified dig. Stopping.'
+        'fresh:auto 100 max 1 nocombat nopicks'='Auto finished. Adventures 579 ->'
+        'mine proclaimed hot, cold stench spooky sleaze'='already had: hot  cold stench spooky sleaze'
+        'fresh:auto 100 max 2 nocombat'='No walls to dig there.'
+        'mine proclaimed none'='already had: none'
+        'mine proclaimed lava'='doombo mine proclaimed hot cold'
         # These replace the fixture map, so they stay last.
         'feed:map full'='The download disagrees with the saved map.'
         'nomap:map full'=' UTC: 5 rooms, 2 walls, 7 rows in 2 page(s).'
@@ -171,6 +190,15 @@ try {
             ($key -eq 'reset:auto preview 100' -and (!$out.Contains('first step 1100, then 11100') -or !$out.Contains('Veins default: 15 adventures'))) -or
             ($key -match 'steady.books' -and ($out.IndexOf('Gem Vein 7') -lt $out.IndexOf('300,0 +60') -or !$out.Contains('Auto veins: 2 adventures'))) -or
             ($key -match 'auto preview' -and $out.IndexOf('Veins ') -lt $out.LastIndexOf('Piles ')) -or
+            ($key -match 'nocombat' -and $key -match '^(fresh|decree)' -and !$out.Contains('Auto finished.')) -or
+            ($key -match 'preview|nopicks' -and $out -match 'Excavating|Next pick:') -or
+            ($key -eq 'fresh+decree:auto 100 max 1 nocombat' -and (!$out.Contains('Excavating 15,0') -or $out.Contains('Excavating 2'))) -or
+            ($key -eq 'decree:auto 100 max 1 nocombat' -and $out.Contains('Excavating')) -or
+            ($key -eq 'fresh:auto 100 max 1 nocombat' -and ([regex]::Matches($out,'Excavating').Count -ne 3 -or $out.IndexOf('Excavating 21,5') -gt $out.IndexOf('Excavating 20,6'))) -or
+            ($key -match 'find:' -and (!$out.Contains('Excavating 21,5') -or !$out.Contains('Excavating 15,0') -or [regex]::Matches($out,'Excavating').Count -ne 3)) -or
+            ($key -match 'shut:|hoard:|^fresh:auto 100 max 2' -and $out.Contains('Excavating')) -or
+            ($key -match 'stuck:' -and [regex]::Matches($out,'Excavating').Count -ne 1) -or
+            ($key -match '^fresh' -and $out -match 'jelly|toast|donat(e|ed) ') -or
             ($key -eq 'auto 100 max 1' -and !$out.Contains('Adventures 579 -> 578')) -or
             ($key -eq 'auto 100' -and ($out.Contains('Auto: fights') -or !$out.Contains('Map not updated. Using the saved map.'))) -or
             ($key -match 'steady.tool' -and (!$out.Contains('Wearing 7-Foot Dwarven mattock') -or !$out.Contains('Adventures 579 -> 549') -or !$out.Contains('Auto veins: 16 adventures, +80 gems'))) -or

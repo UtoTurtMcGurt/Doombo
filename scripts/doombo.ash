@@ -533,7 +533,32 @@ record mining_run {
     int start_turns;
     string leg;
     boolean rare;    // last confirmed dig had a rare outcome
+    boolean windfall; // a dig gave 11 or 111 picks
+    boolean gentle;  // auto: stop digging, not the whole run, when nothing is at stake
+    int cap;         // daily paid pick cap for this run
 };
+
+// Picks and Meat spent this leg, shared by mine run and auto. Values: "PICKS MEAT".
+int leg_ledger(int field) {
+    string [string] ledger;
+    file_to_map(prefix() + "legpicks.txt", ledger);
+    matcher m = create_matcher("^([0-9]+) ([0-9]+)$", ledger[leg_key()]);
+    return find(m) ? to_int(group(m, field)) : 0;
+}
+
+void leg_charge(int picks, int meat) {
+    string [string] ledger;
+    file_to_map(prefix() + "legpicks.txt", ledger);
+    ledger[leg_key()] = (leg_ledger(1) + picks) + " " + (leg_ledger(2) + meat);
+    if (!map_to_file(ledger, prefix() + "legpicks.txt")) abort("Cannot save this leg's pickaxe record.");
+}
+
+// Nothing was bought or dug: abort a manual run, or end only auto's digging.
+boolean mine_halt(mining_run run, string reason) {
+    if (!run.gentle || current_round() != 0 || handling_choice()) abort(reason);
+    print(reason + " No more digging this run.", "orange");
+    return false;
+}
 
 void mine_guard(mining_run run) {
     string pref = get_property("choiceAdventure1650");
@@ -574,18 +599,19 @@ void acquire_supply(mining_run run, item supply, int quote) {
     int got = buy(1, supply, quote);
     if (got != 1 || item_amount(supply) < 1) abort("Could not obtain " + supply + " within the quoted price.");
     charge_mine(run, before, quote);
+    leg_charge(0, before - my_meat());
 }
 
 boolean purchase_pick(mining_run run) {
     mine_guard(run);
-    if (run.daily >= daily_pick_cap()) {
+    if (run.daily >= run.cap) {
         print("Daily pickaxe purchase cap reached.");
         return false;
     }
     if (run.ceiling == 0 || run.spent >= run.budget) return false;
     item pants = mining_pants();
     if (pants != $item[none] && equipped_item($slot[pants]) != pants && !equip($slot[pants], pants))
-        abort("Cannot equip discount pants.");
+        return mine_halt(run, "Cannot equip discount pants.");
     int discount = (have_skill(to_skill(6035)) ? 5 : 0) + (pants == $item[none] ? 0 : 5);
     boolean black = have_effect($effect[Black Day]) > 0;
     boolean jelly = have_effect($effect[Sleazy Jellied]) > 0;
@@ -594,7 +620,7 @@ boolean purchase_pick(mining_run run) {
     int initial = pick_quote();
     int base = round(initial * 100.0 / (100 - discount));
     if (base < 1000000 || base % 100000 != 0 || base / 100 * (100 - discount) != initial)
-        abort("Cannot verify the live pickaxe tier and discounts. No purchase.");
+        return mine_halt(run, "Cannot verify the live pickaxe tier and discounts. No purchase.");
     item coupon = $item[post-holiday sale coupon];
     int coupon_cost = black ? -1 : supply_price(coupon, base / 10);
     item extra = $item[none];
@@ -615,7 +641,7 @@ boolean purchase_pick(mining_run run) {
     mine_guard(run);
     int price = pick_quote();
     if (price != expected || price > run.ceiling || price > min(my_meat(), run.budget - run.spent))
-        abort("Live price " + price + " disagrees with plan or exceeds limits. No pick purchased.");
+        return mine_halt(run, "Live price " + price + " disagrees with plan or exceeds limits. No pick purchased.");
     int before = my_meat();
     int picks = item_amount(to_item(12415));
     // Reserve the slot before submitting. An ambiguous purchase counts toward the cap.
@@ -624,10 +650,11 @@ boolean purchase_pick(mining_run run) {
     file_to_map(ledger_file, ledger);
     mine_guard(run);
     run.daily = max(run.daily, ledger[today_to_string()]);
-    if (run.daily >= daily_pick_cap()) return false;
+    if (run.daily >= run.cap) return false;
     run.daily += 1;
     ledger[today_to_string()] = run.daily;
     if (!map_to_file(ledger, ledger_file)) abort("Cannot save daily purchase reservation.");
+    leg_charge(1, price);
     visit_url("shop.php?whichshop=unclep&action=buyitem&whichrow=1761&quantity=1&pwd&ajax=1", true);
     if (!cli_execute("refresh inventory") || !cli_execute("refresh status")) abort("Cannot verify pickaxe purchase.");
     charge_mine(run, before, price);
@@ -663,7 +690,7 @@ boolean dig_wall(mining_run run, string xy, boolean [string] tried) {
         current_round() != 0 || item_amount(to_item(12415)) < 1 || my_adventures() != run.start_turns ||
         run.digs >= run.limit || run.leg != today_to_string() + "/" + my_ascensions()) {
         close_wall();
-        abort("Unverified excavation at " + xy + ". Nothing submitted.");
+        return !mine_halt(run, "Unverified excavation at " + xy + ". Nothing submitted.");
     }
     int [item] before_dig = get_inventory();
     int shards = item_amount(to_item(12463));
@@ -691,6 +718,7 @@ boolean dig_wall(mining_run run, string xy, boolean [string] tried) {
         item_amount(to_item(12415)) + " picks remaining.");
     int delta = item_amount(to_item(12415)) - picks;
     // Rare: bonus picks, a big Helletite haul, or a named rare item.
+    run.windfall = delta == 10 || delta == 110;
     run.rare = delta == 10 || delta == 110 || item_amount(to_item(12463)) - shards >= 66;
     foreach it, n in get_inventory() if (n > before_dig[it] && it != to_item(12463)) {
         print("Mining extra: " + it + " +" + (n - before_dig[it]), "green");
@@ -742,7 +770,7 @@ boolean dig_cluster(mining_run run, int origin, boolean [int] walls, boolean [in
         string result = run.digs > completed ? (run.rare ? "rare" : "common") : "stale";
         log[count(log)] = today_to_string() + " origin=" + map_xy(source[id]) + " wall=" + xy + " " + result;
         if (!map_to_file(log, file)) print("Could not save cluster log.", "orange");
-        if (stop) return true;
+        if (stop || (run.gentle && run.windfall)) return true;
         if (run.rare) foreach k, n in wall_neighbours(id) if (!(source contains n)) { queue[count(queue)] = n; source[n] = id; }
     }
     return false;
@@ -755,6 +783,16 @@ void mine_run(string command) {
         print("Daily paid pick cap: " + daily_pick_cap() + ". No purchases or digs.");
         return;
     }
+    if (command == "mine proclaimed" || starts_with(command, "mine proclaimed ")) {
+        string list = replace_string(substring(command, 15), ",", " ");
+        if (!find(create_matcher("^(?: *(?:hot|cold|stench|spooky|sleaze|none))* *$", list))) {
+            print("doombo mine proclaimed hot cold ... or doombo mine proclaimed none");
+            return;
+        }
+        if (find(create_matcher("[a-z]", list))) set_property("doomboProclaimed", contains_text(list, "none") ? "" : replace_all(create_matcher("^ +| +$", list), ""));
+        print("Proclamations marked as already had: " + (get_property("doomboProclaimed") == "" ? "none" : get_property("doomboProclaimed")) + ". Owned ones are found automatically.");
+        return;
+    }
     matcher args = create_matcher("^mine run ([0-9]{1,9}) ([0-9]{1,9}) ([1-9][0-9]{0,5})(?: (jelly|toast))?(?: (default|hot|cold|stench|spooky|sleaze))?(?: (adjacent))?$", command);
     if (!find(args)) {
         print("doombo mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION] [adjacent] (whole numbers, no commas). Use 0 0 for owned picks only.");
@@ -765,6 +803,7 @@ void mine_run(string command) {
     run.budget = to_int(group(args, 2));
     run.limit = to_int(group(args, 3));
     run.daily = picks_today();
+    run.cap = daily_pick_cap();
     run.organ = group(args, 4);
     run.start_turns = my_adventures();
     run.leg = today_to_string() + "/" + my_ascensions();
@@ -1611,7 +1650,7 @@ void zone_drops() {
 }
 
 void help_doombo() {
-    print("Auto: auto preview [RESERVE] shows the plan. auto RESERVE [max ADVENTURES] [nocombat] runs bonanza, piles, veins, then diamond-room fights.");
+    print("Auto: auto preview [RESERVE] shows the plan. auto RESERVE [max ADVENTURES] [nocombat] [nopicks] buys and digs up to 3 pickaxes a leg, then runs bonanza, piles, veins and diamond-room fights.");
     print("Map: map downloads new rooms, walls and points of interest. map full starts over. No adventures.");
     print("Piles: gems preview|survey ELEMENT|all [scan N] or gems run ELEMENT|all MAX_TURNS [reserve N] [each N] [scan N] [min GEMS] [buffs] [potions]");
     print("Reports: status, plan, log [2], drops, rares, scan, bolds, gems [ELEMENT], piles ELEMENT [COUNT], inspect X,Y");
@@ -1624,7 +1663,7 @@ void help_doombo() {
     print("Bonanza: update, check, bonanza list. Only bonanza collects, and only Hell diamonds. bonanza any accepts any gem.");
     print("bonanza override: collect even if it ends A Date With Tomorrow.");
     print("Sea adapter: sea [rotate|balance|REGION] [OUTPUT] turns=N. Bare sea is a preview.");
-    print("Mining: mine, mine cap 0-10, mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION] [adjacent]");
+    print("Mining: mine, mine cap 0-10, mine proclaimed ELEMENTS, mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION] [adjacent]");
 }
 
 // ---- Combat Lover's locket ----
@@ -2303,7 +2342,7 @@ boolean download_map(boolean full) {
 }
 
 // doombo auto: pick the best gem source by itself.
-// Order: diamond bonanza, piles for the first step, piles for the second,
+// Order: pickaxes, diamond bonanza, piles for the first step, piles for the second,
 // diamond veins, element veins, diamond-room fights, then any bonanza left.
 
 int owned_anywhere(item it) {
@@ -2341,7 +2380,183 @@ string [int] map_meta() {
     return meta;
 }
 
-void auto_preview(int floor, boolean fights) {
+// Pickaxes in auto: the user's approved limits, per leg.
+int auto_pick_limit = 3;
+int auto_pick_price = 1000000;
+int auto_pick_meat = 2800000;
+
+record pick_plan {
+    int owned;
+    int bought;     // this leg, including picks bought by hand
+    int buy;        // picks auto may still buy
+    int spent;      // this leg, coupons included
+    int cost;       // expected cost of the remaining purchases
+    string note;
+    int [int] walls;   // farthest first
+    int [int] count;   // walls by region
+    boolean [int] adjacent;
+};
+
+// Elements whose Proclamation is missing, or the default region once all are had.
+boolean [int] pick_regions() {
+    boolean [int] out;
+    for el from 2 to 6 {
+        item decree = to_item(12512 + el);
+        if (contains_text(get_property("doomboProclaimed"), regions[el])) continue;
+        if (decree != $item[none] && owned_anywhere(decree) + display_amount(decree) > 0) continue;
+        out[el] = true;
+    }
+    if (count(out) == 0) out[1] = true;
+    return out;
+}
+
+// Two legs of three need six a day. A cap the user set still applies.
+int auto_pick_cap() {
+    return get_property("doomboDailyPickCap") == "" ? 6 : daily_pick_cap();
+}
+
+pick_plan plan_picks(string [int] meta) {
+    pick_plan plan;
+    if (!cli_execute("refresh inventory")) abort("Cannot verify pickaxe inventory.");
+    plan.owned = item_amount(to_item(12415));
+    plan.bought = leg_ledger(1);
+    plan.spent = leg_ledger(2);
+    // Uncle P's price rises 100,000 per pick and resets each leg, so the live
+    // tier also counts picks bought by hand.
+    int fixed = have_skill(to_skill(6035)) ? 5 : 0;
+    int pants = mining_pants() == $item[none] ? 0 : 5;
+    boolean black = have_effect($effect[Black Day]) > 0;
+    int active = fixed + (pants > 0 && equipped_item($slot[pants]) == mining_pants() ? 5 : 0) + (black ? 10 : 0) +
+        (have_effect($effect[Sleazy Jellied]) > 0 ? 10 : 0);
+    int quote = pick_quote();
+    int base = round(quote * 100.0 / (100 - active));
+    if (base < 1000000 || base % 100000 != 0 || base / 100 * (100 - active) != quote)
+        plan.note = "Uncle P's price could not be verified, so no picks will be bought.";
+    else {
+        int tier = (base - 1000000) / 100000;
+        // Price unrecorded picks without a coupon, so the estimate runs high.
+        for i from plan.bought upto tier - 1 plan.spent += (10000 + 1000 * i) * (100 - fixed - pants);
+        plan.bought = max(plan.bought, tier);
+        int allowed = max(0, min(auto_pick_limit - plan.bought, auto_pick_cap() - picks_today()));
+        if (allowed < auto_pick_limit - plan.bought) plan.note = "The daily cap of " + auto_pick_cap() + " picks limits this leg. Change it with doombo mine cap.";
+        item ticket = $item[post-holiday sale coupon];
+        int held = item_amount(ticket);
+        for i from 1 upto allowed {
+            // A held coupon covers one pick. The rest come from the mall.
+            int coupon = 0;
+            if (i == 1 && black) held += 1;
+            else if (i > held) {
+                int market = can_interact() ? mall_price(ticket) : 0;
+                coupon = market > 0 && market < base / 10 ? market : -1;
+            }
+            int price = base / 100 * (100 - fixed - pants - (coupon >= 0 ? 10 : 0));
+            int all_in = price + max(0, coupon);
+            if (price > auto_pick_price || plan.spent + plan.cost + all_in > auto_pick_meat || plan.cost + all_in > my_meat()) {
+                plan.note = "The next pick would pass a Meat limit.";
+                break;
+            }
+            plan.buy += 1;
+            plan.cost += all_in;
+            base += 100000;
+        }
+    }
+    if (plan.owned > auto_pick_limit) {
+        plan.buy = 0;
+        plan.cost = 0;
+        plan.note = "Holding " + plan.owned + " picks, more than one leg's worth. Auto leaves them alone. Dig them with doombo mine run 0 0 N.";
+    }
+    boolean [int] wanted = pick_regions();
+    foreach el in wanted plan.count[el] = 0;
+    boolean [string] tried = tried_walls();
+    boolean [int] opened;
+    file_to_map(prefix() + "opened.txt", opened);
+    int [string] biomes;
+    string [int] sites;
+    room [int] rooms;
+    for part from 0 to (to_int(meta[2]) - 1) / 5000 {
+        clear(rooms);
+        if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
+        foreach id, r in rooms {
+            if (r.state == "fight") biomes["Next to " + r.zone] = r.element_id;
+            else if (r.state == "dig" && id >= 0 && id < 1333 * 1333 && !opened[id] && !tried[map_xy(id)]) sites[id] = r.zone;
+        }
+    }
+    foreach id, zone in sites {
+        plan.adjacent[id] = true;
+        if (!(wanted contains biomes[zone])) continue;
+        plan.walls[count(plan.walls)] = id;
+        plan.count[biomes[zone]] += 1;
+    }
+    sort plan.walls by -map_distance_squared(value);
+    return plan;
+}
+
+void print_picks(pick_plan plan) {
+    string targets = "";
+    foreach el, n in plan.count targets += (targets == "" ? "" : ", ") + regions[el] + " (" + n + " walls)";
+    print("Pickaxes: " + plan.owned + " owned, " + plan.bought + "/" + auto_pick_limit + " bought this leg. Can buy " + plan.buy +
+        " for about " + to_string(plan.cost, "%,d") + " Meat. Spent this leg: about " + to_string(plan.spent, "%,d") + " of " + to_string(auto_pick_meat, "%,d") + ".");
+    print("Digging next to: " + targets + ", farthest first" + (count(plan.walls) > 0 ? ", from " + map_xy(plan.walls[0]) : "") + ".");
+    if (plan.note != "") print(plan.note, "orange");
+}
+
+// Digging costs no adventures. Only an unverified state or purchase stops auto.
+void auto_picks() {
+    string pref = get_property("choiceAdventure1650");
+    if (pref != "" && pref != "0") {
+        print("Skipping pickaxes: choice 1650 is automated.", "orange");
+        return;
+    }
+    pick_plan plan = plan_picks(map_meta());
+    print_picks(plan);
+    if (plan.owned > auto_pick_limit || plan.owned + plan.buy == 0) return;
+    if (count(plan.walls) == 0) { print("No walls to dig there.", "orange"); return; }
+    mining_run run;
+    run.gentle = true;
+    run.ceiling = auto_pick_price;
+    run.budget = max(0, auto_pick_meat - plan.spent);
+    run.limit = plan.owned + plan.buy;
+    run.daily = picks_today();
+    // The leg allowance also binds inside purchase_pick.
+    run.cap = min(auto_pick_cap(), run.daily + plan.buy);
+    run.start_turns = my_adventures();
+    run.leg = leg_key();
+    item original = equipped_item($slot[pants]);
+    boolean [string] tried = tried_walls();
+    boolean [int] opened;
+    file_to_map(prefix() + "opened.txt", opened);
+    boolean [int] wanted = pick_regions();
+    int stale = 0;
+    boolean retarget = false;
+    try {
+        foreach rank, id in plan.walls {
+            if (tried[map_xy(id)]) continue;
+            if (item_amount(to_item(12415)) == 0 && (run.daily >= run.cap || run.spent >= run.budget)) break;
+            int completed = run.digs;
+            run.rare = false;
+            if (dig_wall(run, map_xy(id), tried) || run.windfall) break;
+            stale = run.digs == completed ? stale + 1 : 0;
+            if (stale >= 8) { print("Too many stale walls. No more digging this run.", "orange"); break; }
+            if (run.rare && run.digs > completed && dig_cluster(run, id, plan.adjacent, opened, tried)) break;
+            // A new Proclamation changes which walls are worth digging.
+            boolean [int] now = pick_regions();
+            foreach el in wanted if (!(now contains el)) retarget = true;
+            if (retarget) break;
+        }
+    } finally {
+        if (equipped_item($slot[pants]) != original && !equip($slot[pants], original))
+            print("Restore pants manually: " + original, "red");
+        if (run.windfall) print("Pickaxe windfall! Digging stopped with " + item_amount(to_item(12415)) + " picks in hand.", "green");
+        print("Auto pickaxes: " + run.digs + " digs, " + run.purchased + " bought, " + run.spent + " Meat spent. Holding " +
+            item_amount(to_item(12415)) + " picks and " + item_amount(to_item(12463)) + " shards.");
+    }
+    if (retarget && !run.windfall) {
+        print("Proclamation found. Choosing new walls.", "green");
+        auto_picks();
+    }
+}
+
+void auto_preview(int floor, boolean fights, boolean dig) {
     string [int] meta = map_meta();
     string [int] journal;
     file_to_map(prefix() + "piles.txt", journal);
@@ -2371,6 +2586,8 @@ void auto_preview(int floor, boolean fights) {
         stock[el] = gems_owned(el);
         print(name + " " + to_item(12415 + el) + ": " + stock[el] + ", first step " + first_step(el) + ", then " + (first_step(el) + 10000) + ".");
     }
+    if (dig) print_picks(plan_picks(meta));
+    else print("Pickaxes: skipped.");
     boolean claim = can_collect();
     print("Bonanza: " + (claim ? "open. " + bonanzas + " giant diamond veins on the map." : "not available."));
     if (claim && left > 0) left -= 1;
@@ -2415,7 +2632,7 @@ void auto_preview(int floor, boolean fights) {
         left + " adventures left over, no fights.");
     item tool = vein_tool();
     print("Vein tool: " + (tool == $item[none] ? "none owned." : to_string(tool) + ".") + " Infernal chisels: " + item_amount(to_item(12480)) + ".");
-    print("Estimates only. Nothing spent, equipped or cast. Pickaxes aren't part of auto yet.");
+    print("Estimates only. Nothing spent, equipped or cast.");
 }
 
 record auto_total {
@@ -2490,14 +2707,15 @@ boolean auto_bonanza(int floor, int region, auto_total [string] totals) {
 }
 
 void auto_run(string command) {
-    matcher args = create_matcher("^auto (?:(preview)(?: ([0-9]{1,5}))?|([0-9]{1,5})(?: max ([1-9][0-9]{0,4}))?)( nocombat)?$", command);
+    matcher args = create_matcher("^auto (?:(preview)(?: ([0-9]{1,5}))?|([0-9]{1,5})(?: max ([1-9][0-9]{0,4}))?)((?: nocombat| nopicks)*)$", command);
     if (!find(args)) {
-        print("doombo auto preview [RESERVE] or doombo auto RESERVE [max ADVENTURES] [nocombat]");
+        print("doombo auto preview [RESERVE] or doombo auto RESERVE [max ADVENTURES] [nocombat] [nopicks]");
         return;
     }
-    boolean fights = group(args, 5) == "";
+    boolean fights = !contains_text(group(args, 5), "nocombat");
+    boolean dig = !contains_text(group(args, 5), "nopicks");
     if (group(args, 1) == "preview") {
-        auto_preview(to_int(group(args, 2)), fights);
+        auto_preview(to_int(group(args, 2)), fights, dig);
         return;
     }
     protect_rollover();
@@ -2513,6 +2731,7 @@ void auto_run(string command) {
     boolean checkpointed = false;
     harvest_stale_limit = 12;
     try {
+        if (dig) auto_picks();
         auto_bonanza(floor, 1, totals);
         // Keep one adventure for a bonanza until the end.
         int hold = can_collect() ? 1 : 0;
