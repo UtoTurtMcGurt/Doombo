@@ -9,9 +9,9 @@ Run `doombo help` for syntax. Install and testing notes are in the [README](../R
 | `doombo auto preview [RESERVE]` | Show stock, targets and the planned split of adventures. Spends, equips and casts nothing. |
 | `doombo auto RESERVE [max N] [nocombat]` | Run the plan. Stops at RESERVE, or after N adventures. |
 
-Order: update the map, diamond bonanza, piles for elements under their first step, diamond veins, veins for elements still short, the second step, then fights in the farthest diamond room. One adventure is held for the bonanza until the end; if no diamond vein offers one, it takes the gem with the largest gap.
+Order: update the map, diamond bonanza, piles until every element reaches its first step, piles until every element reaches its second step, diamond veins, veins for elements still short, then fights in the farthest diamond room. One adventure is held for the bonanza until the end; if no diamond vein offers one, it takes the gem with the largest gap.
 
-The first step is 1,100 of each gem: 100 for the off-hand and 1,000 for the Grimoire. Owning either one removes its price. The second step adds 10,000. Diamonds go straight to the second step. These targets replace `doombo goal` for `auto` only.
+The first step is 1,100 of each gem: 100 for the off-hand and 1,000 for the Grimoire. Owning either one, or having used the Grimoire, removes its price. The second step adds 10,000. Diamonds go straight to the second step. These targets replace `doombo goal` for `auto` only.
 
 Pile runs use owned resistance skills and potions. Veins use an owned 7-Foot Dwarven mattock, Mer-kin digpick or Dwarvish War Mattock. Running out of a source is a normal end. An unverified pickup, or an unsafe character state, stops the command. `auto` doesn't buy anything, and it doesn't buy or dig with pickaxes yet.
 

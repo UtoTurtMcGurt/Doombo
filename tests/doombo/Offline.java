@@ -10,6 +10,9 @@ class Offline {
             RequestLogger.openCustom(System.out);
             KoLCharacter.reset("freedumb");
             KoLCharacter.setAscensions(801);
+            // KoLmafia learns the used Grimoires only when the player gets one.
+            for (int i = 1; i <= 6; i++)
+                net.sourceforge.kolmafia.persistence.ItemDatabase.registerItem(12500 + i, "used book " + i, "9990" + i);
             var parser = new Parser(new File("scripts/doombo.ash"), new HashMap<>());
             parser.parse();
             if (!parser.getDiagnostics().isEmpty()) throw new Error(parser.getDiagnostics().toString());
@@ -27,9 +30,12 @@ class Offline {
                 Preferences.setBoolean("simOverdrunk", set.contains("drunk"));
                 Preferences.setBoolean("simLocket", set.contains("locket"));
                 Preferences.setBoolean("simMimic", set.contains("mimic"));
+                // Leave one donation open: r29532 also donates the 1-Horned Demon.
+                if (Preferences.getInteger("_mimicEggsDonated") > 2) Preferences.setString("_mimicEggsDonated", "2");
                 Preferences.setBoolean("simNoop", set.contains("noop"));
                 Preferences.setBoolean("simMap", set.contains("feed") || set.contains("nomap"));
                 Preferences.setBoolean("simTool", set.contains("tool"));
+                Preferences.setBoolean("simUsed", set.contains("used"));
                 Preferences.setBoolean("simBooks", set.contains("books"));
                 Preferences.setBoolean("simSteady", set.contains("steady"));
                 // reset: forget pickups, harvests and bonanzas made by earlier tests.

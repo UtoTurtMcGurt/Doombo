@@ -2303,8 +2303,8 @@ boolean download_map(boolean full) {
 }
 
 // doombo auto: pick the best gem source by itself.
-// Order: diamond bonanza, piles for the first step, diamond veins, element
-// veins, second step, diamond-room fights, then any bonanza still unclaimed.
+// Order: diamond bonanza, piles for the first step, piles for the second,
+// diamond veins, element veins, diamond-room fights, then any bonanza left.
 
 int owned_anywhere(item it) {
     return it == $item[none] ? 0 : item_amount(it) + closet_amount(it) + storage_amount(it) + equipped_amount(it);
@@ -2314,17 +2314,14 @@ int owned_anywhere(item it) {
 // drops its price from the target, so buying it never looks like lost progress.
 int first_step(int el) {
     int tier = 12424 + (el - 1) * 5;
-    boolean book = owned_anywhere(to_item(tier + 1)) > 0 || have_skill(to_skill(255 + el));
+    // The used book (12501-12506) stays owned even if an ascension removes the skill.
+    boolean book = owned_anywhere(to_item(tier + 1)) > 0 || owned_anywhere(to_item(12500 + el)) > 0 ||
+        have_skill(to_skill(255 + el));
     return (book ? 0 : 1000) + (owned_anywhere(to_item(tier)) > 0 ? 0 : 100);
 }
 
 int auto_gap(int el, boolean second) {
     return max(0, first_step(el) + (second ? 10000 : 0) - gems_owned(el));
-}
-
-boolean first_step_done() {
-    for el from 2 to 6 if (auto_gap(el, false) > 0) return false;
-    return true;
 }
 
 // Owned digging tools add a gem to some veins.
@@ -2379,9 +2376,6 @@ void auto_preview(int floor, boolean fights) {
     if (claim && left > 0) left -= 1;
     int [int] taken;
     foreach second in $booleans[false, true] {
-        boolean ready = true;
-        for el from 2 to 6 if (stock[el] < first_step(el)) ready = false;
-        if (second && !ready) break;
         for el from 2 to 6 {
             int gap = first_step(el) + (second ? 10000 : 0) - stock[el];
             if (gap <= 0 || left <= 0) continue;
@@ -2405,17 +2399,17 @@ void auto_preview(int floor, boolean fights) {
             print("Piles " + regions[el] + ": " + used + " adventures for about " + gained + " of " + gap + " needed. " +
                 count(sizes) + "/" + count(piles[el]) + " reachable at " + reach + " resistance.");
         }
-        foreach el, name in regions {
-            // Diamonds have no piles and go straight to the second step.
-            if (second && el == 1) continue;
-            int gap = first_step(el) + (second || el == 1 ? 10000 : 0) - stock[el];
-            if (gap <= 0 || left <= 0 || veins[el] == 0) continue;
-            int used = min(min(left, veins[el]), ceil(gap / 4.0));
-            left -= used;
-            veins[el] -= used;
-            stock[el] += used * 4;
-            print("Veins " + name + ": " + used + " adventures for about " + (used * 4) + " of " + gap + " needed. " + (veins[el] + used) + " on the map.");
-        }
+    }
+    // Diamonds have no piles and go straight to the second step.
+    foreach second in $booleans[false, true] foreach el, name in regions {
+        if (second && el == 1) continue;
+        int gap = first_step(el) + (second || el == 1 ? 10000 : 0) - stock[el];
+        if (gap <= 0 || left <= 0 || veins[el] == 0) continue;
+        int used = min(min(left, veins[el]), ceil(gap / 4.0));
+        left -= used;
+        veins[el] -= used;
+        stock[el] += used * 4;
+        print("Veins " + name + ": " + used + " adventures for about " + (used * 4) + " of " + gap + " needed. " + (veins[el] + used) + " on the map.");
     }
     print(left == 0 ? "No adventures left for fights." : fights && burn_idle() ? "Fights: " + left + " adventures in the farthest diamond room." :
         left + " adventures left over, no fights.");
@@ -2459,7 +2453,7 @@ void auto_piles(int floor, boolean second, auto_total [string] totals) {
         int turns = my_adventures();
         int gems = all_gems();
         print("Auto: piles, up to " + min(wanted, turns - floor) + " adventures above " + floor + ".", "blue");
-        run_piles("gems run all " + min(9999, wanted) + " reserve " + floor + " scan " + min(40, max(5, widest)) + " buffs potions", map_meta());
+        run_piles("gems run all " + min(9999, wanted) + " reserve " + floor + " scan " + min(40, max(5, min(widest, turns - floor))) + " buffs potions", map_meta());
         auto_log(totals, "piles", turns, gems);
         // A round without pickups still helps when it measured piles out of reach.
         clear(known);
@@ -2523,6 +2517,7 @@ void auto_run(string command) {
         // Keep one adventure for a bonanza until the end.
         int hold = can_collect() ? 1 : 0;
         auto_piles(floor + hold, false, totals);
+        auto_piles(floor + hold, true, totals);
         item tool = vein_tool();
         if (tool != $item[none] && equipped_amount(tool) == 0 && my_adventures() > floor + hold) {
             if (!cli_execute("checkpoint")) abort("Cannot save outfit.");
@@ -2530,14 +2525,11 @@ void auto_run(string command) {
             if (equip($slot[weapon], tool)) print("Wearing " + tool + " for veins.");
         }
         steady = auto_veins(floor + hold, 1, true, totals);
-        for el from 2 to 6 if (steady) steady = auto_veins(floor + hold, el, false, totals);
+        foreach second in $booleans[false, true]
+            for el from 2 to 6 if (steady) steady = auto_veins(floor + hold, el, second, totals);
         if (checkpointed) {
             checkpointed = false;
             if (!cli_execute("outfit checkpoint")) abort("Check outfit restoration.");
-        }
-        if (steady && first_step_done()) {
-            auto_piles(floor + hold, true, totals);
-            for el from 2 to 6 if (steady) steady = auto_veins(floor + hold, el, true, totals);
         }
         if (!steady) print("Veins no longer match the map. Ending early without fights.", "orange");
         else if (my_adventures() > floor + hold) {
@@ -2569,7 +2561,7 @@ void auto_run(string command) {
             print("Auto " + source + ": " + t.turns + " adventures, +" + t.gems + " gems, " + to_string(t.gems / to_float(t.turns), "%.1f") + " each.");
         print("Auto finished. Adventures " + start + " -> " + my_adventures() + ".");
         string gaps = "";
-        foreach el in regions gaps += (gaps == "" ? "" : ", ") + regions[el] + " " + auto_gap(el, el == 1 || first_step_done());
+        foreach el in regions gaps += (gaps == "" ? "" : ", ") + regions[el] + " " + auto_gap(el, true);
         print("Still short: " + gaps + ".");
     }
 }
