@@ -91,6 +91,7 @@ Donations use the third-party c2t_megg script, which must be installed. Its list
 These come from player reports in the event channel and the KoL wiki. Treat the unconfirmed ones as working assumptions.
 
 - **Second bonanza after ascending.** The giant vein bonanza is once per day per ascension, so you can collect again after ascending the same day. Doombo keys its claim record by day and ascension count, so `doombo bonanza` already allows the second claim. `doombo update` only checks, and says so when it sees an offer.
+- **Bonanza collects diamonds only.** `doombo bonanza` tries veins the saved map places in the Default region, newest first. If none has an offer it collects nothing. `doombo bonanza any` accepts any gem. Reimport the map first so new veins have a region.
 - **Bonanza and A Date With Tomorrow.** Collecting costs one adventure, which ends the effect, so `doombo bonanza` refuses while it is active. `doombo bonanza override` collects anyway. It applies to that one collection only.
 - **Abuela's chrysalis takes all your Helletite** the moment you click it, with no confirmation prompt. Doombo never visits it. Contribute by hand only when you mean to hand over everything.
 - **Combat gem drops scale with distance** from the centre: roughly 26% near it and 48–100% far out. Burns and the `gems` report pick the farthest room among those with the same bold score. Event item drops appear to decay per item type the more you farm them, but nobody has measured it yet.

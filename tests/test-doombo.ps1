@@ -47,11 +47,13 @@ try {
     )
     # Bonanza veins from the mocked feed: 12,0 is a far(ther) diamond room, 11,0 a nearer hot room.
     $rows += '888456 fight dvq 1 The_Default_Vault -'
+    # 60,0 is a diamond vein from an older batch than 11,0.
+    $rows += '888504 fight dvq 1 The_Default_Vault -'
     $rows += '888455 fight hrq 2 The_Hot_Quarry -'
     888450..888459 | Where-Object { $_ -notin 888455,888456 } | ForEach-Object { $rows += "$_ dig - 0 Next_to_The_Cold_Quarry -" }
     $rows.Replace(' ',"`t").Replace('_',' ') | Set-Content "${prefix}_b_0.txt" -Encoding ascii
     "0`tb,1,$($rows.Count),fixture" | Set-Content "${prefix}_current.txt" -Encoding ascii
-    "-1`t100" | Set-Content "${prefix}_veins.txt" -Encoding ascii
+    "-1`t100`n888504`t99" | Set-Content "${prefix}_veins.txt" -Encoding ascii
     # c2t_megg's unlocked list: unholy diver and Anti-Angel (A) are at 100 donations.
     "745`n2554" | Set-Content "data/c2t_megg_maxlist.txt" -Encoding ascii
     # Collected on an earlier day: once-ever POIs must never be visited again.
@@ -66,7 +68,10 @@ try {
         'offer:status'='Run doombo bonanza to collect.'
         'offer+date:update'='Run doombo bonanza override to collect.'
         'offer+date:bonanza'='Protecting A Date With Tomorrow'
-        'offer+date:bonanza override'='Collected 1,000 Hell emerald'
+        'offer+date:bonanza override'='Collected 1,000 Hell emerald at 60,0'
+        'later:bonanza'='No known diamond vein. Nothing collected.'
+        'later+date:bonanza any'='Protecting A Date With Tomorrow'
+        'later+date:bonanza any override'='Collected 1,000 Hell emerald at 11,0'
         'offer:bonanza override'='Already claimed this ascension today'
         'date:burn 50 cold 1'='Protecting A Date With Tomorrow'
         'gems inspect 573,541'='No choice submitted. Adventures 579 -> 579'
@@ -132,7 +137,7 @@ try {
         if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
             ($key -eq 'update' -and ($out.IndexOf('NEW 12,0  batch 101  diamond') -lt 0 -or $out.IndexOf('NEW 12,0') -gt $out.IndexOf('NEW 11,0  batch 101  hot'))) -or
             ($key -match '^offer:(update|status)$' -and $out.Contains('Run doombo bonanza override')) -or
-            ($key -notin 'bonanza','offer+date:bonanza override' -and $out -match '(?m)Collected 1,000') -or
+            ($key -notin 'bonanza','offer+date:bonanza override','later+date:bonanza any override' -and $out -match '(?m)Collected 1,000') -or
             ($key -eq 'gems inspect 573,538' -and !$out.Contains(', +102 gems. Nothing to inspect.')) -or
             ($key -eq 'gems inspect 573,541' -and (!$out.Contains('Live requirement 52.') -or !$out.Contains('Estimated yield 104'))) -or
             ($key -notmatch '^locket:' -and $out.Contains('Wearing Combat Lover')) -or
