@@ -50,6 +50,14 @@ class Offline {
                 Preferences.setBoolean("simShut", set.contains("shut"));
                 Preferences.setBoolean("simHoard", set.contains("hoard"));
                 Preferences.setBoolean("simStuck", set.contains("stuck"));
+                // list, badlist: the public pile list loads, or returns junk. forget: no measured piles.
+                Preferences.setString("simList", set.contains("badlist") ? "bad" : set.contains("list") ? "true" : "");
+                // part: the list is missing the pile at 200,0.
+                Preferences.setBoolean("simPart", set.contains("part"));
+                Preferences.setBoolean("simDeep", set.contains("deep"));
+                if (set.contains("forget"))
+                    for (String name : new String[]{"requirements", "pile_bounds"})
+                        java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("data/doombo26_freedumb_" + name + ".txt"));
                 Preferences.setBoolean("simUsed", set.contains("used"));
                 Preferences.setBoolean("simBooks", set.contains("books"));
                 Preferences.setBoolean("simSteady", set.contains("steady"));

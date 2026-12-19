@@ -8,12 +8,22 @@ Run `doombo help` for syntax. Install and testing notes are in the [README](../R
 |---|---|
 | `doombo auto preview [RESERVE]` | Show stock, targets and the planned split of adventures. Spends, equips and casts nothing. |
 | `doombo auto RESERVE [max N] [nocombat] [nopicks]` | Run the plan. Stops at RESERVE, or after N adventures. |
+| `doombo auto minpile [GEMS]` | Show or set the smallest pile taken before diamond veins. The default is 20 gems. 0 takes every pile first. |
 
-Order: update the map, pickaxes, diamond bonanza, piles until every element reaches its first step, piles until every element reaches its second step, diamond veins, veins for elements still short, then fights in the farthest diamond room. One adventure is held for the bonanza until the end; if no diamond vein offers one, it takes the gem with the largest gap.
+Order: update the map, pickaxes, diamond bonanza, piles until every element reaches its first step, piles until every element reaches its second step, diamond veins, piles under the minimum size, veins for elements still short, then fights in the farthest diamond room. One adventure is held for the bonanza until the end; if no diamond vein offers one, it takes the gem with the largest gap.
 
 The first step is 1,100 of each gem: 100 for the off-hand and 1,000 for the Grimoire. Owning either one, or having used the Grimoire, removes its price. The second step adds 10,000. Diamonds go straight to the second step. These targets replace `doombo goal` for `auto` only.
 
 Pile runs use owned resistance skills and potions. Veins use an owned 7-Foot Dwarven mattock, Mer-kin digpick or Dwarvish War Mattock. Running out of a source is a normal end. An unverified pickup, or an unsafe character state, stops the command.
+
+### Pile list and minimum size
+
+`auto` and `auto preview` download the public pile list at https://crimbo26.lib.co.nz/piles.json, published by libraryaddict, once per run. The request carries no cookies, player name or account data.
+
+- **A hint, not an authority:** bad rows are ignored, only piles on your saved map count, and requirements you measured yourself win. Every pickup still checks the live prompt first. If a pile needs more than the list says, `auto` saves the real requirement and moves on.
+- **Unlisted piles** are still found by scanning at low resistance. If the download fails, every pile is found that way.
+- **Minimum size:** a diamond vein gives about 4.5 gems an adventure, worth roughly 14 to 22 elemental gems at December 2026 prices. Piles under `minpile` therefore wait until after diamond veins. They still come before elemental veins.
+- **Shortfall:** the preview shows how many gems the reachable piles hold for each element and how far short that falls. Running out of piles is a normal move to the next step.
 
 ### Pickaxes in `auto`
 

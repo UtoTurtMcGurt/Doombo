@@ -7,7 +7,7 @@ int emeralds=0;
 int oil=1;
 int oil_bonus=0;
 int wearing=0;
-void lower_pile_res(string mode){wearing=-1;}
+void lower_pile_res(string mode){print("LOWERED");wearing=-1;}
 int pending_el=0;
 int reward=0;
 int pile_res(int el){return wearing==el ? (el==4?42+oil_bonus:51) : 1;}
@@ -156,7 +156,19 @@ string map_feed(int since){
  abort("Unexpected map page "+since);
  return "";
 }
+// The public pile list: four collectable piles, one whose prompt never verifies,
+// one out of reach, one already collected, one off the map and two bad rows.
+string sim_pile_list(){
+ print("PILE LIST DOWNLOAD");
+ if(get_property("simList")=="bad")return "<html>Busy</html>";
+ if(get_property("simList")!="true")return "";
+ return '{"piles":[{"x":100,"y":0,"element":"cold","resist":51},'+(get_property("simPart")=="true"?'':'{"x":200,"y":0,"element":"hot","resist":45},')+'{"x":300,"y":0,"element":"cold","resist":30},'+
+   '{"x":400,"y":0,"element":"spooky","resist":20},{"x":500,"y":0,"element":"stench","resist":51},{"x":573,"y":541,"element":"cold","resist":52},'+
+   '{"x":150,"y":0,"element":"cold","resist":8},{"x":600,"y":600,"element":"hot","resist":40},'+
+   '{"x":9999,"y":0,"element":"hot","resist":5},{"x":5,"y":0,"element":"lava","resist":5}]}';
+}
 string sim_visit_url(string url,boolean post){
+ if(url=="https://crimbo26.lib.co.nz/piles.json" && !post)return sim_pile_list();
  if(url=="crimbo26.php" && !post)return map_page();
  matcher feed_page=create_matcher("^crimbo26[.]php[?]action=updates&since=(0|5[0-9]{2})$",url);
  if(find(feed_page) && !post){
@@ -187,6 +199,8 @@ string sim_visit_url(string url,boolean post){
      if(my_ascensions()>801 && !offer)return "You already experienced a bonanza today.";
      return "You found a huge vein of gems! It's a real bonanza! Adventure Again: <input name=whichchoice value=1658><input name=option value=1>Take a Bunch (1 Adventure)";
    }
+   // deep: the real requirement is higher than the list says.
+   if(contains_text(url,"pos=100,0") && get_property("simDeep")=="true")return "A Pile of Cold Gems (requires 60 cold resistance)";
    if(contains_text(url,"573,541"))return "A Pile of Cold Gems (requires 52 cold resistance)";
    if(contains_text(url,"pos=500,0")){
      if(pile_res(4)<51)return "A Pile of Stench Gems (requires 51 stench resistance)";
