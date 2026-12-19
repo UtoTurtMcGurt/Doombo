@@ -162,6 +162,20 @@ try {
         'fresh:auto 100 max 2 nocombat'='No walls to dig there.'
         'mine proclaimed none'='already had: none'
         'mine proclaimed lava'='doombo mine proclaimed hot cold'
+        # The public pile list and the smallest pile size.
+        'auto minpile'='Smallest pile before diamond veins: 20 gems.'
+        'reset+forget+list:auto preview 100 nopicks'='Public pile list: 8 piles, 2 unusable rows ignored.'
+        'reset+forget+list+steady:auto 100 max 8 nocombat nopicks'='Auto piles: 4 adventures'
+        'reset+forget+list+part:auto 100 max 3 nocombat nopicks'='200,0 +90 Hell ruby'
+        'reset+forget+deep+list+steady:auto 100 max 8 nocombat nopicks'='Skipped 100,0. It needs 60 resistance, not 51.'
+        'reset+forget+badlist:auto 100 max 2 nocombat nopicks'='Public pile list unavailable. Scanning for piles instead.'
+        'reset+forget:auto preview 100 nopicks'='Public pile list unavailable.'
+        'auto minpile 61'='Smallest pile before diamond veins: 61 gems.'
+        'reset+forget+list:auto preview 100'='Small piles cold: 1 adventures for about 60'
+        'reset+forget+list+steady:auto 100 max 25 nocombat nopicks'='300,0 +60 Hell sapphire'
+        'reset+forget+steady:auto 100 max 25 nocombat nopicks'='300,0 +60 Hell sapphire'
+        'auto minpile 1000'='doombo auto minpile GEMS'
+        'auto minpile 20'='Smallest pile before diamond veins: 20 gems.'
         # These replace the fixture map, so they stay last.
         'feed:map full'='The download disagrees with the saved map.'
         'nomap:map full'=' UTC: 5 rooms, 2 walls, 7 rows in 2 page(s).'
@@ -187,6 +201,14 @@ try {
             ($key -notmatch 'reset.offer|^later:auto|^last:auto' -and $key -notin 'bonanza','offer+date:bonanza override','later+date:bonanza any override' -and $out -match '(?m)Collected 1,000') -or
             ($key -match ':?auto' -and $key -notmatch 'preview' -and $out -match 'Adventures 579 -> [0-9]{1,2}\b') -or
             ($key -match 'auto preview' -and $out.Contains('confirmed')) -or
+            ($key -match 'forget' -and [regex]::Matches($out,'PILE LIST DOWNLOAD').Count -ne 1) -or
+            ($key -match '^gems' -and $out.Contains('PILE LIST')) -or
+            ($key -match 'forget.list:auto preview' -and (!$out.Contains('1 listed piles are not on your saved map yet.') -or !$out.Contains('1 need more than 51 resistance.') -or $out -notmatch 'Pile supply cold: .* Short [0-9]+' -or $out.Contains('guesses'))) -or
+            ($key -match 'forget.list.steady' -and ($out.Contains('LOWERED') -or [regex]::Matches($out,'Skipped 400,0').Count -ne 1 -or $out -match 'checked [1-9]' -or $out -notmatch '100,0 \+102' -or $out -notmatch '200,0 \+90' -or $out -notmatch '500,0 \+102')) -or
+            ($key -match 'forget.*max 25' -and ($out.IndexOf('300,0 +60') -lt $out.LastIndexOf('Gem Vein 84,0') -or $out.IndexOf('100,0 +102') -gt $out.IndexOf('Gem Vein 7'))) -or
+            ($key -match 'deep' -and ([regex]::Matches($out,'Skipped 100,0').Count -ne 1 -or !$out.Contains('300,0 +60'))) -or
+            ($key -match 'part:' -and (!$out.Contains('LOWERED') -or !$out.Contains('hot at 1 resistance checked 1/1') -or !$out.Contains('cold at 1 resistance checked 0/'))) -or
+            ($key -match 'badlist' -and ($out -notmatch 'checked [1-9]' -or !$out.Contains('Auto piles: 2 adventures'))) -or
             ($key -eq 'reset:auto preview 100' -and (!$out.Contains('first step 1100, then 11100') -or !$out.Contains('Veins default: 15 adventures'))) -or
             ($key -match 'steady.books' -and ($out.IndexOf('Gem Vein 7') -lt $out.IndexOf('300,0 +60') -or !$out.Contains('Auto veins: 2 adventures'))) -or
             ($key -match 'auto preview' -and $out.IndexOf('Veins ') -lt $out.LastIndexOf('Piles ')) -or

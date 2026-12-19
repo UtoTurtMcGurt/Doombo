@@ -1101,6 +1101,59 @@ int gems_owned(int el) {
 // Set by auto: stop collecting an element once this many gems are owned.
 int [int] pile_targets;
 
+// Community pile list by libraryaddict: id -> resistance and region. A hint only.
+// Auto downloads it once per run. Our own measurements win, and the live prompt
+// is still checked before every pickup.
+string pile_list_url = "https://crimbo26.lib.co.nz/piles.json";
+int [int] listed_req;
+int [int] listed_el;
+// Piles whose prompt failed this run. Not journaled.
+boolean [int] pile_skip;
+
+void clear_pile_list() {
+    clear(listed_req);
+    clear(listed_el);
+    clear(pile_skip);
+}
+
+// KoLmafia sends other sites no cookies or account data. Failure only means scanning.
+boolean load_pile_list() {
+    clear_pile_list();
+    string json = visit_url(pile_list_url, false);
+    int total = 0;
+    if (find(create_matcher('(?s)^\\s*[{]\\s*"piles"\\s*:\\s*\\[.*\\][^\\[\\]]*[}]\\s*$', json))) {
+        matcher rows = create_matcher('[{]([^{}]*)[}]', json);
+        while (find(rows)) {
+            total += 1;
+            string row = group(rows, 1);
+            matcher x = create_matcher('"x"\\s*:\\s*(-?[0-9]{1,3})\\s*(?:,|$)', row);
+            matcher y = create_matcher('"y"\\s*:\\s*(-?[0-9]{1,3})\\s*(?:,|$)', row);
+            matcher req = create_matcher('"resist"\\s*:\\s*([1-9][0-9]?)\\s*(?:,|$)', row);
+            matcher name = create_matcher('"element"\\s*:\\s*"(hot|cold|stench|spooky|sleaze)"', row);
+            if (!find(x) || !find(y) || !find(req) || !find(name)) continue;
+            int across = to_int(group(x, 1)) + 666;
+            int down = to_int(group(y, 1)) + 666;
+            if (across < 0 || across > 1332 || down < 0 || down > 1332) continue;
+            int id = down * 1333 + across;
+            listed_req[id] = to_int(group(req, 1));
+            foreach el, region in regions if (region == group(name, 1)) listed_el[id] = el;
+        }
+    }
+    if (count(listed_req) == 0) {
+        print("Public pile list unavailable. Scanning for piles instead.", "orange");
+        return false;
+    }
+    print("Public pile list: " + count(listed_req) + " piles" +
+        (total > count(listed_req) ? ", " + (total - count(listed_req)) + " unusable rows ignored" : "") + ".");
+    return true;
+}
+
+// Requirement from our own measurements, then the public list. 0 is unknown.
+int pile_need(int id, int el, int [int] known) {
+    if (known[id] > 0) return known[id];
+    return listed_el[id] == el ? listed_req[id] : 0;
+}
+
 record pile_target {
     int id;
     int el;
@@ -1250,7 +1303,7 @@ void run_piles(string command,string [int] meta) {
             if (id<0 || id>=1333*1333 || el<2 || el>6 || r.state!="fight" ||
                 (mode!="all" && mode!=regions[el]) || to_lower_case(r.poi)!="pile of "+regions[el]+" gems") continue;
             // Piles are once per player, ever. Any journal entry, old or pending, means done.
-            if (journal contains id) continue;
+            if (journal contains id || pile_skip[id]) continue;
             if ((pile_targets contains el) && gems_owned(el) >= pile_targets[el]) continue;
             ids[el,count(ids[el])] = id;
         }
@@ -1270,13 +1323,19 @@ void run_piles(string command,string [int] meta) {
     }
     pile_guard(leg,start,meat);
     if (count(ids)==0) { print("No remaining pile locations in this map."); return; }
+    boolean restored=true;
+    // With the public list, only unlisted piles need scanning at low resistance.
+    boolean listed = spend && count(listed_req)>0;
+    if (listed) {
+        lower=false;
+        foreach el,idx,id in ids if (pile_need(id,el,known)==0) lower=true;
+    }
     familiar saved_fam=my_familiar();
     item [slot] prior;
     if (lower) {
         foreach sl in $slots[hat,back,shirt,weapon,off-hand,pants,acc1,acc2,acc3,familiar] prior[sl]=equipped_item(sl);
         if (!cli_execute("checkpoint")) abort("Cannot checkpoint survey gear.");
     }
-    boolean restored=true;
     try {
         if (lower) lower_pile_res(mode);
         foreach el in ids {
@@ -1287,7 +1346,17 @@ void run_piles(string command,string [int] meta) {
             int best = -1;
             int checked = 0;
             foreach idx,id in ids[el] {
-                if (checked>=scan && !survey) break;
+                if (listed && pile_need(id,el,known)>0) {
+                    int need=pile_need(id,el,known);
+                    if (need>possible[el] || need*2<opt["min"]) continue;
+                    pile_target hint;
+                    hint.id=id; hint.el=el; hint.req=need;
+                    int slot_no=count(targets);
+                    targets[slot_no]=hint;
+                    if (best<0 || pile_score(hint)>pile_score(targets[best])) best=slot_no;
+                    continue;
+                }
+                if (checked>=scan && !survey) { if (listed) continue; break; }
                 if (survey && (known[id]>0 || checked>=scan)) {
                     if (known[id]>0) print("Cached "+regions[el]+" "+map_xy(id)+" requires "+known[id]+", estimate "+(2*known[id]));
                     if (known[id]<=0 || known[id]>possible[el] || known[id]*2<opt["min"]) continue;
@@ -1361,7 +1430,7 @@ void run_piles(string command,string [int] meta) {
         return;
     }
     if (!spend) { print("Preview only. No pickups, gear changes or casts."); return; }
-    if (count(targets)==0) { print("No targets. Run doombo map or widen the scan."); return; }
+    if (count(targets)==0) { print(listed ? "No targets left in reach at this size." : "No targets. Run doombo map or widen the scan."); return; }
     familiar original = my_familiar();
     int total=0;
     int [item] gains;
@@ -1403,6 +1472,14 @@ void run_piles(string command,string [int] meta) {
             if (!pile_offer(page,el) || !handling_choice() || last_choice()!=1652) {
                 pile_leave();
                 pile_guard(leg,before,meat);
+                int gate=pile_gate(page,el);
+                if (gate>pile_res(el)) {
+                    known[p.id]=gate;
+                    if (!map_to_file(known,prefix()+"requirements.txt")) abort("Cannot save pile requirements.");
+                    print("Skipped "+xy+". It needs "+gate+" resistance, not "+p.req+".","orange");
+                    continue;
+                }
+                pile_skip[p.id]=true;
                 print("Skipped "+xy+". Unverified pickup prompt. "+excerpt(page),"orange");
                 continue;
             }
@@ -1650,7 +1727,7 @@ void zone_drops() {
 }
 
 void help_doombo() {
-    print("Auto: auto preview [RESERVE] shows the plan. auto RESERVE [max ADVENTURES] [nocombat] [nopicks] buys and digs up to 3 pickaxes a leg, then runs bonanza, piles, veins and diamond-room fights.");
+    print("Auto: auto preview [RESERVE] shows the plan. auto RESERVE [max ADVENTURES] [nocombat] [nopicks] buys and digs up to 3 pickaxes a leg, then runs bonanza, piles, veins and diamond-room fights. auto minpile GEMS sets the smallest pile taken before diamond veins.");
     print("Map: map downloads new rooms, walls and points of interest. map full starts over. No adventures.");
     print("Piles: gems preview|survey ELEMENT|all [scan N] or gems run ELEMENT|all MAX_TURNS [reserve N] [each N] [scan N] [min GEMS] [buffs] [potions]");
     print("Reports: status, plan, log [2], drops, rares, scan, bolds, gems [ELEMENT], piles ELEMENT [COUNT], inspect X,Y");
@@ -2343,7 +2420,7 @@ boolean download_map(boolean full) {
 
 // doombo auto: pick the best gem source by itself.
 // Order: pickaxes, diamond bonanza, piles for the first step, piles for the second,
-// diamond veins, element veins, diamond-room fights, then any bonanza left.
+// diamond veins, piles under the minimum size, element veins, diamond-room fights, then any bonanza left.
 
 int owned_anywhere(item it) {
     return it == $item[none] ? 0 : item_amount(it) + closet_amount(it) + storage_amount(it) + equipped_amount(it);
@@ -2556,8 +2633,49 @@ void auto_picks() {
     }
 }
 
+// Smallest pile worth taking before diamond veins, in gems. A vein turn gives
+// about 4.5 diamonds, worth roughly 14 to 22 elemental gems in December 2026.
+int min_pile() {
+    string saved = get_property("doomboMinPile");
+    return find(create_matcher("^[0-9]{1,3}$", saved)) ? to_int(saved) : 20;
+}
+
+record auto_plan {
+    int left;
+    int [int] stock;
+    int [int] taken;
+    int [int] reach;
+    int [int, int] sizes;   // reachable piles by element, largest first
+};
+
+// Largest pile first across every element still short, as a real run does.
+void preview_piles(auto_plan plan, boolean second, int least) {
+    int [int] gap;
+    int [int] used;
+    int [int] gained;
+    for el from 2 to 6 gap[el] = first_step(el) + (second ? 10000 : 0) - plan.stock[el];
+    while (plan.left > 0) {
+        int best = 0;
+        int size = 0;
+        for el from 2 to 6 {
+            if (gained[el] >= gap[el] || plan.taken[el] >= count(plan.sizes[el])) continue;
+            int next = plan.sizes[el, plan.taken[el]];
+            if (next >= least && next > size) { best = el; size = next; }
+        }
+        if (best == 0) break;
+        used[best] += 1;
+        gained[best] += size;
+        plan.taken[best] += 1;
+        plan.stock[best] += size;
+        plan.left -= 1;
+    }
+    for el from 2 to 6 if (used[el] > 0)
+        print((least > 0 || min_pile() == 0 ? "Piles " : "Small piles ") + regions[el] + ": " + used[el] + " adventures for about " + gained[el] + " of " + gap[el] + " needed.");
+}
+
 void auto_preview(int floor, boolean fights, boolean dig) {
     string [int] meta = map_meta();
+    load_pile_list();
     string [int] journal;
     file_to_map(prefix() + "piles.txt", journal);
     pile_history(journal);
@@ -2567,67 +2685,78 @@ void auto_preview(int floor, boolean fights, boolean dig) {
     file_to_map(prefix() + "requirements.txt", known);
     int [int] veins;
     int [int, int] piles;
+    boolean [int] seen;
     int bonanzas = 0;
     room [int] rooms;
     for part from 0 to (to_int(meta[2]) - 1) / 5000 {
         clear(rooms);
         if (!file_to_map(prefix() + meta[0] + "_" + part + ".txt", rooms)) abort("Incomplete map.");
         foreach id, r in rooms {
+            if (starts_with(r.poi, "Pile of ")) seen[id] = true;
             if (r.state != "fight") continue;
             if (r.poi == "Gem Vein" && !(visited contains id)) veins[r.element_id] += 1;
             else if (r.poi == "Giant Vein of Gems" && r.element_id == 1) bonanzas += 1;
             else if (starts_with(r.poi, "Pile of ") && !(journal contains id)) piles[r.element_id, count(piles[r.element_id])] = id;
         }
     }
-    int left = max(0, my_adventures() - floor);
-    print("Map saved " + meta[3] + " UTC. " + left + " adventures to spend above " + floor + ".");
-    int [int] stock;
+    auto_plan plan;
+    plan.left = max(0, my_adventures() - floor);
+    print("Map saved " + meta[3] + " UTC. " + plan.left + " adventures to spend above " + floor + ".");
     foreach el, name in regions {
-        stock[el] = gems_owned(el);
-        print(name + " " + to_item(12415 + el) + ": " + stock[el] + ", first step " + first_step(el) + ", then " + (first_step(el) + 10000) + ".");
+        plan.stock[el] = gems_owned(el);
+        print(name + " " + to_item(12415 + el) + ": " + plan.stock[el] + ", first step " + first_step(el) + ", then " + (first_step(el) + 10000) + ".");
     }
     if (dig) print_picks(plan_picks(meta));
     else print("Pickaxes: skipped.");
     boolean claim = can_collect();
     print("Bonanza: " + (claim ? "open. " + bonanzas + " giant diamond veins on the map." : "not available."));
-    if (claim && left > 0) left -= 1;
-    int [int] taken;
-    foreach second in $booleans[false, true] {
-        for el from 2 to 6 {
-            int gap = first_step(el) + (second ? 10000 : 0) - stock[el];
-            if (gap <= 0 || left <= 0) continue;
-            int reach = pile_projection(el) + pile_buffs(el, 999, false) + pile_potion_bonus(el);
-            int [int] sizes;
-            foreach i, id in piles[el] {
-                int size = known[id] > 0 ? known[id] * 2 : round((map_distance_squared(id) ** 0.5) / 10.0);
-                if (size <= reach * 2) sizes[count(sizes)] = size;
-            }
-            sort sizes by -value;
-            int used, gained;
-            foreach i, size in sizes {
-                if (i < taken[el]) continue;
-                if (gained >= gap || left <= 0) break;
-                used += 1;
-                left -= 1;
-                gained += size;
-            }
-            stock[el] += gained;
-            taken[el] += used;
-            print("Piles " + regions[el] + ": " + used + " adventures for about " + gained + " of " + gap + " needed. " +
-                count(sizes) + "/" + count(piles[el]) + " reachable at " + reach + " resistance.");
+    if (claim && plan.left > 0) plan.left -= 1;
+    int least = min_pile();
+    int fresh = 0;
+    foreach id in listed_req if (!(seen contains id) && !(journal contains id)) fresh += 1;
+    if (fresh > 0) print(fresh + " listed piles are not on your saved map yet. Auto updates the map first.");
+    print("Smallest pile before diamond veins: " + least + " gems (doombo auto minpile N).");
+    for el from 2 to 6 {
+        int gap = auto_gap(el, true);
+        if (gap == 0) continue;
+        plan.reach[el] = pile_projection(el) + pile_buffs(el, 999, false) + pile_potion_bonus(el);
+        int big, big_gems, small, small_gems, far, guessed;
+        int [int] sizes;
+        foreach i, id in piles[el] {
+            int need = pile_need(id, el, known);
+            int size = need > 0 ? need * 2 : round((map_distance_squared(id) ** 0.5) / 10.0);
+            if (size > plan.reach[el] * 2) { far += 1; continue; }
+            if (need == 0) guessed += 1;
+            sizes[count(sizes)] = size;
+            if (size >= least) { big += 1; big_gems += size; }
+            else { small += 1; small_gems += size; }
+        }
+        sort sizes by -value;
+        foreach i, size in sizes plan.sizes[el, i] = size;
+        int total = big_gems + small_gems;
+        print("Pile supply " + regions[el] + ": about " + big_gems + " gems in " + big + " piles" +
+            (small > 0 ? ", plus " + small_gems + " in " + small + " small ones" : "") + ", for " + gap + " needed" +
+            (total < gap ? ". Short " + (gap - total) : "") + "." +
+            (far > 0 ? " " + far + " need more than " + plan.reach[el] + " resistance." : "") +
+            (guessed > 0 ? " " + guessed + " sizes are guesses." : ""), total < gap ? "orange" : "");
+    }
+    foreach second in $booleans[false, true] preview_piles(plan, second, least);
+    // Diamonds have no piles and go straight to the second step. Small piles still
+    // beat elemental veins, so they come between the two.
+    foreach elemental in $booleans[false, true] {
+        if (elemental && least > 0) foreach second in $booleans[false, true] preview_piles(plan, second, 0);
+        foreach second in $booleans[false, true] foreach el, name in regions {
+            if ((el > 1) != elemental || (second && el == 1)) continue;
+            int gap = first_step(el) + (second || el == 1 ? 10000 : 0) - plan.stock[el];
+            if (gap <= 0 || plan.left <= 0 || veins[el] == 0) continue;
+            int used = min(min(plan.left, veins[el]), ceil(gap / 4.0));
+            plan.left -= used;
+            veins[el] -= used;
+            plan.stock[el] += used * 4;
+            print("Veins " + name + ": " + used + " adventures for about " + (used * 4) + " of " + gap + " needed. " + (veins[el] + used) + " on the map.");
         }
     }
-    // Diamonds have no piles and go straight to the second step.
-    foreach second in $booleans[false, true] foreach el, name in regions {
-        if (second && el == 1) continue;
-        int gap = first_step(el) + (second || el == 1 ? 10000 : 0) - stock[el];
-        if (gap <= 0 || left <= 0 || veins[el] == 0) continue;
-        int used = min(min(left, veins[el]), ceil(gap / 4.0));
-        left -= used;
-        veins[el] -= used;
-        stock[el] += used * 4;
-        print("Veins " + name + ": " + used + " adventures for about " + (used * 4) + " of " + gap + " needed. " + (veins[el] + used) + " on the map.");
-    }
+    int left = plan.left;
     print(left == 0 ? "No adventures left for fights." : fights && burn_idle() ? "Fights: " + left + " adventures in the farthest diamond room." :
         left + " adventures left over, no fights.");
     item tool = vein_tool();
@@ -2652,7 +2781,7 @@ void auto_log(auto_total [string] totals, string source, int turns, int gems) {
 }
 
 // Repeat pile runs while they pay. Requirements learned in one round steer the next.
-void auto_piles(int floor, boolean second, auto_total [string] totals) {
+void auto_piles(int floor, boolean second, int least, auto_total [string] totals) {
     for round_number from 1 to 10 {
         clear(pile_targets);
         int [int] known;
@@ -2670,7 +2799,7 @@ void auto_piles(int floor, boolean second, auto_total [string] totals) {
         int turns = my_adventures();
         int gems = all_gems();
         print("Auto: piles, up to " + min(wanted, turns - floor) + " adventures above " + floor + ".", "blue");
-        run_piles("gems run all " + min(9999, wanted) + " reserve " + floor + " scan " + min(40, max(5, min(widest, turns - floor))) + " buffs potions", map_meta());
+        run_piles("gems run all " + min(9999, wanted) + " reserve " + floor + " scan " + min(40, max(5, min(widest, turns - floor))) + " min " + least + " buffs potions", map_meta());
         auto_log(totals, "piles", turns, gems);
         // A round without pickups still helps when it measured piles out of reach.
         clear(known);
@@ -2707,9 +2836,15 @@ boolean auto_bonanza(int floor, int region, auto_total [string] totals) {
 }
 
 void auto_run(string command) {
+    matcher size = create_matcher("^auto minpile(?: ([0-9]{1,3}))?$", command);
+    if (find(size)) {
+        if (group(size, 1) != "") set_property("doomboMinPile", group(size, 1));
+        print("Smallest pile before diamond veins: " + min_pile() + " gems. 0 takes every pile first.");
+        return;
+    }
     matcher args = create_matcher("^auto (?:(preview)(?: ([0-9]{1,5}))?|([0-9]{1,5})(?: max ([1-9][0-9]{0,4}))?)((?: nocombat| nopicks)*)$", command);
     if (!find(args)) {
-        print("doombo auto preview [RESERVE] or doombo auto RESERVE [max ADVENTURES] [nocombat] [nopicks]");
+        print("doombo auto preview [RESERVE] or doombo auto RESERVE [max ADVENTURES] [nocombat] [nopicks], or doombo auto minpile GEMS");
         return;
     }
     boolean fights = !contains_text(group(args, 5), "nocombat");
@@ -2726,6 +2861,7 @@ void auto_run(string command) {
     if (start <= floor) { print("Already at reserve."); return; }
     if (!download_map(false)) print("Map not updated. Using the saved map.", "orange");
     map_meta();
+    load_pile_list();
     auto_total [string] totals;
     boolean steady = true;
     boolean checkpointed = false;
@@ -2735,20 +2871,26 @@ void auto_run(string command) {
         auto_bonanza(floor, 1, totals);
         // Keep one adventure for a bonanza until the end.
         int hold = can_collect() ? 1 : 0;
-        auto_piles(floor + hold, false, totals);
-        auto_piles(floor + hold, true, totals);
+        int least = min_pile();
+        foreach second in $booleans[false, true] auto_piles(floor + hold, second, least, totals);
         item tool = vein_tool();
-        if (tool != $item[none] && equipped_amount(tool) == 0 && my_adventures() > floor + hold) {
-            if (!cli_execute("checkpoint")) abort("Cannot save outfit.");
-            checkpointed = true;
-            if (equip($slot[weapon], tool)) print("Wearing " + tool + " for veins.");
-        }
-        steady = auto_veins(floor + hold, 1, true, totals);
-        foreach second in $booleans[false, true]
-            for el from 2 to 6 if (steady) steady = auto_veins(floor + hold, el, second, totals);
-        if (checkpointed) {
-            checkpointed = false;
-            if (!cli_execute("outfit checkpoint")) abort("Check outfit restoration.");
+        // Diamond veins, then whatever still beats elemental veins: the small piles.
+        foreach elemental in $booleans[false, true] {
+            if (!steady) break;
+            if (elemental && least > 0)
+                foreach second in $booleans[false, true] auto_piles(floor + hold, second, 0, totals);
+            if (tool != $item[none] && equipped_amount(tool) == 0 && my_adventures() > floor + hold) {
+                if (!cli_execute("checkpoint")) abort("Cannot save outfit.");
+                checkpointed = true;
+                if (equip($slot[weapon], tool)) print("Wearing " + tool + " for veins.");
+            }
+            if (!elemental) steady = auto_veins(floor + hold, 1, true, totals);
+            else foreach second in $booleans[false, true]
+                for el from 2 to 6 if (steady) steady = auto_veins(floor + hold, el, second, totals);
+            if (checkpointed) {
+                checkpointed = false;
+                if (!cli_execute("outfit checkpoint")) abort("Check outfit restoration.");
+            }
         }
         if (!steady) print("Veins no longer match the map. Ending early without fights.", "orange");
         else if (my_adventures() > floor + hold) {
@@ -2775,6 +2917,7 @@ void auto_run(string command) {
     } finally {
         harvest_stale_limit = 4;
         clear(pile_targets);
+        clear_pile_list();
         if (checkpointed && !cli_execute("outfit checkpoint")) print("Check outfit restoration.", "red");
         foreach source, t in totals if (t.turns > 0)
             print("Auto " + source + ": " + t.turns + " adventures, +" + t.gems + " gems, " + to_string(t.gems / to_float(t.turns), "%.1f") + " each.");
