@@ -156,6 +156,12 @@ try {
         'last:auto 100 max 2 nocombat'='Collected 1,000 Hell emerald at 11,0'
         # Pickaxes in auto: hot walls are farthest out, and 20,5 hides a windfall.
         'fresh:auto preview 100'='Pickaxes: 0 owned, 0/3 bought this leg. Can buy 3 for about 2,640,200 Meat.'
+        # A coupon that can't be bought: the first pick uses the one already held.
+        'fresh+decree+soldout:auto 100 max 1 nocombat'='Auto pickaxes: 3 digs, 3 bought, 2697000 Meat spent.'
+        'fresh+decree+nocoupon:auto 100 max 1 nocombat'='Auto pickaxes: 2 digs, 2 bought, 1790000 Meat spent.'
+        'fresh+decree+dear:auto 100 max 1 nocombat'='Auto pickaxes: 2 digs, 2 bought, 1790000 Meat spent.'
+        'fresh+decree+late:auto 100 max 1 nocombat'='Auto pickaxes: 3 digs, 3 bought, 2640200 Meat spent.'
+        'fresh+decree+lost:auto 100 max 1 nocombat'='Unexpected Meat change without post-holiday sale coupon.'
         'fresh+decree:auto 100 max 1 nocombat'='Auto pickaxes: 3 digs, 3 bought, 2640200 Meat spent.'
         'decree:auto 100 max 1 nocombat'='Pickaxes: 0 owned, 3/3 bought this leg. Can buy 0'
         'offer:auto preview 100'='0/3 bought this leg. Can buy 3'
@@ -206,7 +212,7 @@ try {
     }
     foreach ($key in $commands) {
         $out=[string]$results[$key]
-        if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
+        if (!$out.Contains($tests[$key]) -or $out.Replace('Unexpected Meat change without post-holiday', '') -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
             ($key -eq 'update' -and ($out.IndexOf('NEW 12,0  batch 101  diamond') -lt 0 -or $out.IndexOf('NEW 12,0') -gt $out.IndexOf('NEW 11,0  batch 101  hot'))) -or
             ($key -match 'date.morning' -and ([regex]::Matches($out,'left over from before rollover').Count -ne 1 -or $out -cmatch 'Protecting|Rollover protected|override')) -or
             ($key -notmatch 'date.morning' -and $out.Contains('left over from before')) -or
@@ -229,6 +235,11 @@ try {
             ($key -match 'nocombat' -and $key -match '^(fresh|decree)' -and !$out.Contains('Auto finished.')) -or
             ($key -match 'preview|nopicks' -and $out -match 'Excavating|Next pick:') -or
             ($key -eq 'fresh+decree:auto 100 max 1 nocombat' -and (!$out.Contains('Excavating 15,0') -or $out.Contains('Excavating 2'))) -or
+            ($key -match 'soldout:' -and ([regex]::Matches($out,'COUPON BUY').Count -ne 3 -or !$out.Contains('Trying again at 28500.'))) -or
+            ($key -match 'nocoupon:' -and ([regex]::Matches($out,'COUPON BUY').Count -ne 4 -or !$out.Contains('Next pick: 1080000 Meat'))) -or
+            ($key -match 'dear:' -and ([regex]::Matches($out,'COUPON BUY').Count -ne 1 -or !$out.Contains('Pricing the pick without one.'))) -or
+            ($key -match 'soldout:|nocoupon:|dear:' -and ($out.IndexOf('COUPON BUY') -lt $out.IndexOf('Dig 1 at') -or !$out.Contains('looking for a default bonanza'))) -or
+            ($key -match 'lost:' -and ($out.Contains('looking for a default bonanza') -or !$out.Contains('Adventures 579 -> 579.') -or [regex]::Matches($out,'Excavating').Count -ne 1 -or [regex]::Matches($out,'COUPON BUY').Count -ne 1)) -or
             ($key -eq 'decree:auto 100 max 1 nocombat' -and $out.Contains('Excavating')) -or
             ($key -eq 'fresh:auto 100 max 1 nocombat' -and ([regex]::Matches($out,'Excavating').Count -ne 3 -or $out.IndexOf('Excavating 21,5') -gt $out.IndexOf('Excavating 20,6'))) -or
             ($key -match 'find:' -and (!$out.Contains('Excavating 21,5') -or !$out.Contains('Excavating 15,0') -or [regex]::Matches($out,'Excavating').Count -ne 3)) -or

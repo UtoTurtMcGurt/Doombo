@@ -101,8 +101,27 @@ int sim_my_meat(){return cash;}
 boolean sim_have_skill(skill sk){int n=to_int(sk);return n<256 || n>261 || get_property("simBooks")=="true";}
 int sim_have_effect(effect ef){if(ef==$effect[A Date With Tomorrow])return get_property("simDate")=="true" && used==0?1:0;return ef==$effect[Black Day] && black ? 1:0;}
 boolean sim_can_interact(){return true;}
-int sim_mall_price(item it){return 100;}
-int sim_buy(int n,item it,int cap){cash-=100;tickets+=1;return 1;}
+// Coupon trouble. soldout: the 100 Meat shop runs dry, 28,500 is next. nocoupon: no
+// purchase ever works. dear: the next price is above the saving. late: KoLmafia
+// misses a purchase that worked. lost: Meat leaves and no coupon arrives.
+int buys=0;
+int sim_mall_price(item it){
+ string shop=get_property("simShop");
+ if(buys==0 || shop=="" || shop=="late")return 100;
+ return shop=="dear"?150000:28500;
+}
+int sim_buy(int n,item it,int cap){
+ string shop=get_property("simShop");
+ int cost=sim_mall_price(it);
+ buys+=1;
+ print("COUPON BUY up to "+cap);
+ if(shop=="nocoupon" || (buys==1 && (shop=="soldout" || shop=="dear")))return 0;
+ if(cost>cap)abort("Unexpected coupon price");
+ cash-=cost;
+ if(shop=="lost")return 0;
+ tickets+=1;
+ return shop=="late"?0:1;
+}
 boolean sim_use(int n,item it){
  if(it==to_item(12488)){oil-=1;oil_bonus=9;return true;}
  tickets-=1;black=true;return true;

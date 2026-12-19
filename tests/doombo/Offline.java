@@ -47,6 +47,9 @@ class Offline {
                 Preferences.setString("simBought", set.contains("two") ? "2" : set.contains("one") ? "1" : "0");
                 Preferences.setBoolean("simDecree", set.contains("decree"));
                 Preferences.setBoolean("simFind", set.contains("find"));
+                String shop = "";
+                for (String name : new String[]{"soldout", "nocoupon", "dear", "late", "lost"}) if (set.contains(name)) shop = name;
+                Preferences.setString("simShop", shop);
                 Preferences.setBoolean("simShut", set.contains("shut"));
                 Preferences.setBoolean("simHoard", set.contains("hoard"));
                 Preferences.setBoolean("simStuck", set.contains("stuck"));

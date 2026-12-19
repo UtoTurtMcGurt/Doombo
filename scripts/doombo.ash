@@ -626,15 +626,25 @@ int supply_price(item supply, int saving) {
     return quote > 0 && quote < saving ? quote : -1;
 }
 
-void acquire_supply(mining_run run, item supply, int quote) {
-    if (item_amount(supply) > 0) return;
+// False means nothing was bought and no Meat moved. KoLmafia drops its cached
+// search after a failed purchase, so the next mall_price() is a fresh one.
+boolean acquire_supply(mining_run run, item supply, int quote) {
+    if (item_amount(supply) > 0) return true;
     mine_guard(run);
     if (quote <= 0 || quote > min(run.budget - run.spent, my_meat())) abort("Discount supply exceeds budget.");
     int before = my_meat();
     int got = buy(1, supply, quote);
-    if (got != 1 || item_amount(supply) < 1) abort("Could not obtain " + supply + " within the quoted price.");
+    if (got != 1 || item_amount(supply) < 1) {
+        // Ask the server before believing that the purchase failed.
+        if (!cli_execute("refresh inventory") || !cli_execute("refresh status")) abort("Cannot verify the " + supply + " purchase.");
+        if (item_amount(supply) < 1) {
+            if (my_meat() != before) abort("Unexpected Meat change without " + supply + ". Verify inventory and session log before continuing.");
+            return false;
+        }
+    }
     charge_mine(run, before, quote);
     leg_charge(0, before - my_meat());
+    return true;
 }
 
 boolean purchase_pick(mining_run run) {
@@ -663,12 +673,22 @@ boolean purchase_pick(mining_run run) {
     if (!jelly && run.organ == "toast" && my_fullness() + $item[toast with sleaze jelly].fullness <= fullness_limit())
         extra = $item[toast with sleaze jelly];
     int extra_cost = extra == $item[none] ? -1 : supply_price(extra, base / 10);
-    int expected = initial - (coupon_cost >= 0 ? base / 10 : 0) - (extra_cost >= 0 ? base / 10 : 0);
-    int all_in = expected + max(0, coupon_cost) + max(0, extra_cost);
-    print("Next pick: " + expected + " Meat, " + all_in + " with purchased discounts.");
-    if (expected > run.ceiling || all_in > min(my_meat(), run.budget - run.spent)) return false;
-    if (coupon_cost >= 0) acquire_supply(run, coupon, coupon_cost);
-    if (extra_cost >= 0) acquire_supply(run, extra, extra_cost);
+    int expected;
+    int failures = 0;
+    while (true) {
+        expected = initial - (coupon_cost >= 0 ? base / 10 : 0) - (extra_cost >= 0 ? base / 10 : 0);
+        int all_in = expected + max(0, coupon_cost) + max(0, extra_cost);
+        print("Next pick: " + expected + " Meat, " + all_in + " with purchased discounts.");
+        if (expected > run.ceiling || all_in > min(my_meat(), run.budget - run.spent)) return false;
+        if (coupon_cost < 0 || acquire_supply(run, coupon, coupon_cost)) break;
+        // Sold out or at the shop's daily limit. Retry once at a fresh price, then do without.
+        failures += 1;
+        int fresh = failures < 2 ? supply_price(coupon, base / 10) : -1;
+        print("No " + coupon + " for sale at " + coupon_cost + " Meat. " +
+            (fresh >= 0 ? "Trying again at " + fresh + "." : "Pricing the pick without one."), "orange");
+        coupon_cost = fresh;
+    }
+    if (extra_cost >= 0 && !acquire_supply(run, extra, extra_cost)) abort("Could not obtain " + extra + " within the quoted price.");
     if (extra_cost >= 0 && !(run.organ == "toast" ? eat(1, extra) : chew(1, extra)))
         abort("Jelly discount failed. Stopping.");
     if (extra_cost >= 0 && my_adventures() > run.start_turns) run.start_turns = my_adventures();

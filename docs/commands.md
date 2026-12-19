@@ -31,7 +31,7 @@ Pile runs use owned resistance skills and potions. Veins use an owned 7-Foot Dwa
 
 - **Limits per leg:** 1,000,000 Meat a pick and 2,800,000 in total, coupons included. Picks bought by hand or with `mine run` count. Running `auto` again doesn't raise the allowance.
 - **Daily cap:** 6, enough for two legs. A cap set with `doombo mine cap` applies instead.
-- **Discounts:** Five Finger Discount, discount pants and post-holiday sale coupons. Never sleaze jelly or toast.
+- **Discounts:** Five Finger Discount, discount pants and post-holiday sale coupons. Never sleaze jelly or toast. If a coupon can't be bought, it tries once more at a fresh price, as long as that costs less than the coupon saves. After that it prices the pick without a coupon, and skips the remaining picks if that passes a limit. `mine run` does the same.
 - **Walls:** next to elemental areas whose Proclamation you don't have, farthest from the centre first. Once you have all five, diamond areas. After a rare find it digs the neighbouring walls.
 - **Windfall:** if a dig gives 11 or 111 picks, digging stops. `auto` leaves more than 3 held picks alone until you dig them with `doombo mine run 0 0 N`.
 - **Failures:** an unverifiable price, a bad wall or no walls only ends the digging. An unverified purchase or a changed character state stops `auto`.
