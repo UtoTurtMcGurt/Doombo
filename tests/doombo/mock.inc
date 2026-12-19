@@ -99,7 +99,7 @@ int sim_closet_amount(item it){return get_property("simStored")=="true" && it==t
 int sim_my_meat(){return cash;}
 // Grimoire skills 256-261 are unknown unless the books: flag is set.
 boolean sim_have_skill(skill sk){int n=to_int(sk);return n<256 || n>261 || get_property("simBooks")=="true";}
-int sim_have_effect(effect ef){if(ef==$effect[A Date With Tomorrow])return get_property("simDate")=="true"?1:0;return ef==$effect[Black Day] && black ? 1:0;}
+int sim_have_effect(effect ef){if(ef==$effect[A Date With Tomorrow])return get_property("simDate")=="true" && used==0?1:0;return ef==$effect[Black Day] && black ? 1:0;}
 boolean sim_can_interact(){return true;}
 int sim_mall_price(item it){return 100;}
 int sim_buy(int n,item it,int cap){cash-=100;tickets+=1;return 1;}
@@ -134,6 +134,17 @@ string [int] sim_session_logs(int days){
  log[0]="crimbo26.php?action=digchoice&pos=227,-40\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n"+
     "crimbo26.php?action=digchoice&pos=339,-641&page=1\nPreference lastEncounter changed\nEncounter: Road Closed\nTook choice 1650/1: Dig through the crystal\n"+
     "crimbo26.php?action=poi&pos=573,538&page=1\nEncounter: A Pile of Cold Gems\nTook choice 1652/1: Pick them Up (1)\nchoice.php?pwd&whichchoice=1652&option=1\nYou acquire Hell sapphire (102)\n";
+ // morning: first login of the day with the date still active. restart: a later login,
+ // without daily resets. ate: dates eaten today. nolog: no log for today.
+ string login=get_property("simLogin");
+ if(login=="")return log;
+ if(login=="nolog"){log[0]="";return log;}
+ string head="Initializing session for freedumb...\n";
+ if(login!="restart")for i from 1 to 25 head+="Preference _daily"+i+" changed from 1 to 0\n";
+ head+="=-=-=\n   Player Snapshot\n=-=-=\n > effects\n\n"+(login=="new"?"":"A Date With Tomorrow\n")+"Disco Leer\n\n > modifiers\n=-=-=\n";
+ log[0]=head+log[0]+(login=="ate" || login=="new"?"\neat 1 pile of wet dates\nYou acquire an effect: A Date With Tomorrow (1)\n":"");
+ // Yesterday's log always shows dates, which alone must not count as proof.
+ if(days>1)log[1]="eat 1 pile of wet dates\n";
  return log;
 }
 // A small feed: A joins B (east) and C (north, the row below). B and C each have

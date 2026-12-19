@@ -4,6 +4,41 @@ string prefix() {
     return "doombo26_" + to_lower_case(my_name()) + "_";
 }
 
+// Wet dates pay out at rollover, but the effect stays until a turn is spent.
+// Proof that it is left over: today's log opens with KoLmafia's daily resets (the
+// first login of the game day), that login's snapshot already lists the effect,
+// and no dates were eaten since. Yesterday's log proves nothing, because a session
+// left open through rollover keeps writing to it. Without proof, return false.
+boolean date_leftover() {
+    string log = "";
+    foreach i, text in session_logs(1) log = text;
+    if (find(create_matcher("(?im)^eat [0-9]+ piles? of wet dates|acquire an effect: A Date With Tomorrow", log))) return false;
+    int login = index_of(log, "Initializing session for");
+    int snapshot = index_of(log, "Player Snapshot");
+    if (login < 0 || snapshot < login) return false;
+    string header = substring(log, login, snapshot);
+    if (last_index_of(header, "Initializing session for") > 0) return false;
+    int resets = 0;
+    matcher daily = create_matcher("(?m)^Preference _\\w+ changed from [^\\r\\n]+ to (?:0|false)\\r?$", header);
+    while (find(daily)) resets += 1;
+    if (resets < 10) return false;
+    int effects = index_of(log, "> effects", snapshot);
+    int modifiers = index_of(log, "> modifiers", snapshot);
+    if (effects < 0 || modifiers < effects) return false;
+    return find(create_matcher("(?m)^A Date With Tomorrow\\b", substring(log, effects, modifiers)));
+}
+
+boolean date_noted = false;
+
+// The one check for whether spending a turn would lose rollover adventures.
+boolean date_protected() {
+    if (have_effect($effect[A Date With Tomorrow]) == 0) return false;
+    if (!date_leftover()) return true;
+    if (!date_noted) print("A Date With Tomorrow is left over from before rollover. Not protecting it.");
+    date_noted = true;
+    return false;
+}
+
 // Return true only for an unresolved same-day ascension.
 boolean claim_status() {
     string [string] claims;
@@ -122,7 +157,7 @@ void offer_hint() {
     string [string] results;
     file_to_map(prefix() + "eligibility.txt", results);
     if (!starts_with(results[today_to_string() + "/" + my_ascensions()], "OFFER SHOWN")) return;
-    if (have_effect($effect[A Date With Tomorrow]) > 0)
+    if (date_protected())
         print("Not collected. Run doombo bonanza override to collect. It costs one adventure and ends A Date With Tomorrow.", "orange");
     else print("Not collected. Run doombo bonanza to collect. It costs one adventure.", "orange");
 }
@@ -445,7 +480,7 @@ string map_xy(int id) {
 string leg_key() { return today_to_string() + "/" + my_ascensions(); }
 
 void protect_rollover() {
-    if (have_effect($effect[A Date With Tomorrow]) > 0)
+    if (date_protected())
         abort("Protecting A Date With Tomorrow. Finish rollover before spending turns.");
 }
 
@@ -1644,7 +1679,7 @@ void plan(string command) {
     }
     print("Ascension " + my_ascensions() + ", " + my_adventures() + " adventures. " +
         item_amount(to_item(12415)) + " picks, " + item_amount(to_item(12463)) + " shards held. No donations.");
-    if (have_effect($effect[A Date With Tomorrow]) > 0) print("Rollover protected. Turn spending disabled.", "orange");
+    if (date_protected()) print("Rollover protected. Turn spending disabled.", "orange");
     if (!encounter_idle()) print("Finish your encounter or check character state before farming.", "orange");
     else if (!burn_idle()) print("Overdrunk: combat burns are off. Piles, veins and mounds still work.", "orange");
     claim_status();
@@ -2958,7 +2993,7 @@ void main(string command) {
     if (find(bonanza)) {
         // The override covers this one collection. Every other command stays protected.
         if (group(bonanza, 2) == "") protect_rollover();
-        else if (have_effect($effect[A Date With Tomorrow]) > 0)
+        else if (date_protected())
             print("Override: collecting costs one adventure and ends A Date With Tomorrow.", "orange");
         claim_status();
         if (can_collect()) update_veins(true, true, group(bonanza, 1) != "" ? 0 : 1);

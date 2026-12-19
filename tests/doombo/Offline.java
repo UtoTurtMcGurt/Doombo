@@ -71,6 +71,9 @@ class Offline {
                 }
                 if (set.contains("nomap")) java.nio.file.Files.deleteIfExists(java.nio.file.Path.of("data/doombo26_freedumb_current.txt"));
                 Preferences.setBoolean("simStored", set.contains("stored"));
+                String login = "";
+                for (String name : new String[]{"morning", "restart", "ate", "new", "nolog"}) if (set.contains(name)) login = name;
+                Preferences.setString("simLogin", login);
                 Preferences.setBoolean("simDate", set.contains("date"));
                 Preferences.setBoolean("simOffer", set.contains("offer") || set.contains("later") || set.contains("last"));
                 // offer, later: third and fourth ascensions today whose bonanza is still open.

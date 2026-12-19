@@ -69,6 +69,7 @@ try {
         'offer:update'='Run doombo bonanza to collect.'
         'offer:status'='Run doombo bonanza to collect.'
         'offer+date:update'='Run doombo bonanza override to collect.'
+        'offer+date+morning:update'='Run doombo bonanza to collect.'
         'offer+date:bonanza'='Protecting A Date With Tomorrow'
         'offer+date:bonanza override'='Collected 1,000 Hell emerald at 60,0'
         'later:bonanza'='No known diamond vein. Nothing collected.'
@@ -76,6 +77,15 @@ try {
         'later+date:bonanza any override'='Collected 1,000 Hell emerald at 11,0'
         'offer:bonanza override'='Already claimed this ascension today'
         'date:burn 50 cold 1'='Protecting A Date With Tomorrow'
+        # A date from before rollover is free to spend. Anything unproven stays protected.
+        'date+morning:burn 50 cold 1'='Burn: 1 confirmed fights'
+        'date+new:burn 50 cold 1'='Protecting A Date With Tomorrow'
+        'date+ate:burn 50 cold 1'='Protecting A Date With Tomorrow'
+        'date+restart:burn 50 cold 1'='Protecting A Date With Tomorrow'
+        'date+nolog:burn 50 cold 1'='Protecting A Date With Tomorrow'
+        'morning:burn 50 cold 1'='Burn: 1 confirmed fights'
+        'date:plan'='Rollover protected.'
+        'date+morning:plan'='left over from before rollover'
         'gems inspect 573,541'='No choice submitted. Adventures 579 -> 579'
         'gems inspect 573,538'='573,538 The Nippy Glacier Jail: pile collected '
         'inspect 3,0'='3,0: no point of interest in the saved map'
@@ -134,6 +144,7 @@ try {
         'reset:auto'='doombo auto preview [RESERVE]'
         'auto 579'='Already at reserve.'
         'date:auto 100'='Protecting A Date With Tomorrow'
+        'date+morning:auto 0 max 1 nocombat nopicks'='Auto finished. Adventures 579 -> 578.'
         'auto 100 max 1'='Auto piles: 1 adventures, +102 gems'
         'auto 100'='Veins no longer match the map. Ending early without fights.'
         'reset+steady+tool:auto 100 max 30'='Auto fights: '
@@ -197,6 +208,9 @@ try {
         $out=[string]$results[$key]
         if (!$out.Contains($tests[$key]) -or $out -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
             ($key -eq 'update' -and ($out.IndexOf('NEW 12,0  batch 101  diamond') -lt 0 -or $out.IndexOf('NEW 12,0') -gt $out.IndexOf('NEW 11,0  batch 101  hot'))) -or
+            ($key -match 'date.morning' -and ([regex]::Matches($out,'left over from before rollover').Count -ne 1 -or $out -cmatch 'Protecting|Rollover protected|override')) -or
+            ($key -notmatch 'date.morning' -and $out.Contains('left over from before')) -or
+            ($key -match '^date.(new|ate|restart|nolog)' -and $out.Contains('confirmed')) -or
             ($key -match '^offer:(update|status)$' -and $out.Contains('Run doombo bonanza override')) -or
             ($key -notmatch 'reset.offer|^later:auto|^last:auto' -and $key -notin 'bonanza','offer+date:bonanza override','later+date:bonanza any override' -and $out -match '(?m)Collected 1,000') -or
             ($key -match ':?auto' -and $key -notmatch 'preview' -and $out -match 'Adventures 579 -> [0-9]{1,2}\b') -or
