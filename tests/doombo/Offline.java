@@ -82,6 +82,7 @@ class Offline {
                 String shop = "";
                 for (String name : new String[]{"soldout", "nocoupon", "dear", "late", "lost"}) if (set.contains(name)) shop = name;
                 Preferences.setString("simShop", shop);
+                Preferences.setString("simTake", set.contains("lastgems") ? "lastgems" : set.contains("nogems") ? "nogems" : "");
                 Preferences.setBoolean("simShut", set.contains("shut"));
                 Preferences.setBoolean("simHoard", set.contains("hoard"));
                 Preferences.setBoolean("simStuck", set.contains("stuck"));

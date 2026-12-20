@@ -194,6 +194,11 @@ try {
         'reset+forget+steady:auto 100 max 25 nocombat nopicks'='300,0 +60 Hell sapphire'
         'auto minpile 1000'='doombo auto minpile GEMS'
         'auto minpile 20'='Smallest pile before diamond veins: 20 gems.'
+        # The last 100 gems of a vein count, and auto carries on. No gems still stops,
+        # and the next auto skips the bonanza. This blocks bonanzas for the day, so it stays late.
+        'reset+offer+lastgems:auto 100 max 2'='Collected 100 Hell emerald at 12,0'
+        'reset+offer+nogems:auto 100 max 2'='Unverified result at 12,0. No retry today. Check the session log. Something else happened'
+        'offer:auto 100 max 1 nocombat nopicks'='Auto finished. Adventures 579 -> 578.'
         # Resistance familiars at 20 pounds: parrot +1, prophet +2, Souls +3. newsouls
         # are owned, but KoLmafia has no resistances for them, so they come before souls.
         'familiars none'='SPEC stench res, -tie = 0'
@@ -291,6 +296,8 @@ try {
             ($key -match '^familiars' -and [regex]::Matches($out,'(?m)^ACTIVE (?!none).* true').Count -ne @{'none'=0;'parrot'=1;'parrot prophet'=2;'parrot newsouls'=6;'parrot prophet souls'=7;'souls'=5}[$key.Substring(10)]) -or
             ($key -eq 'familiars parrot prophet' -and (!$out.Contains('SPEC cold res, -tie, switch Exotic Parrot = 1') -or !$out.Contains('switch Gross Prophet = 2'))) -or
             ($key -match '^familiars.* souls' -and [regex]::Matches($out,'(?m)^SPEC .* = 3\r?$').Count -ne 5) -or
+            ($key -match 'lastgems' -and (!$out.Contains('Auto: piles') -or !$out.Contains('Adventures 579 -> 577.'))) -or
+            ($key -match 'nogems' -and ($out.Contains('Auto: piles') -or $out.Contains('Collected'))) -or
             ($key -match ' doombo| gems$' -and $out.Contains('seal tooth')) -or
             ($key -match ' gems$' -and $out.Contains('infernal chisel'))) { throw "$key failed. $out" }
         Write-Output "PASS $key"

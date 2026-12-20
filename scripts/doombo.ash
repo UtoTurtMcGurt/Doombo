@@ -177,6 +177,8 @@ boolean can_collect() {
         && !starts_with(results[key], "BLOCKED");
 }
 
+string excerpt(string html);
+
 void collect_vein(string current, string xy) {
     if (!can_collect() || current != today_to_string() + "/" + my_ascensions() ||
         current_round() != 0 || (handling_choice() && last_choice() != 1658))
@@ -188,12 +190,19 @@ void collect_vein(string current, string xy) {
     string pending = "pending/" + today_to_string();
     results[pending] = current + " at " + xy;
     if (!map_to_file(results, filename)) abort("Cannot journal bonanza request.");
+    int [int] stock;
+    for id from 12416 to 12421 stock[id] = item_amount(to_item(id));
     string response = visit_url("choice.php?whichchoice=1658&option=1&pwd", true);
-    string text = replace_all(create_matcher("(?is)<script.*?</script>|<style.*?</style>|<[^>]*>", response), " ");
-    text = replace_all(create_matcher("\\s+", text), " ");
-    matcher take = create_matcher("You take ([0-9,]+) gems", text);
-    matcher reward = create_matcher("You acquire ([0-9,]+) (Hell (?:diamonds?|ruby|rubies|sapphires?|emeralds?|hematites?|amethysts?))\\b", text);
-    if (!find(take) || !find(reward) || group(take, 1) != group(reward, 1) || to_int(group(take, 1)) <= 0) {
+    // Trust the gems that arrive, not the wording. It differs for the last 100 gems of a vein.
+    int got = 0;
+    item gem;
+    foreach id, n in stock {
+        int gain = item_amount(to_item(id)) - n;
+        if (gain <= got) continue;
+        got = gain;
+        gem = to_item(id);
+    }
+    if (got == 0) {
         if (starts_with(vein_result(response), "BLOCKED")) {
             results[current] = "BLOCKED - daily limit at " + xy;
             remove results[pending];
@@ -201,14 +210,12 @@ void collect_vein(string current, string xy) {
             print(results[current], "orange");
             return;
         }
-        abort("Unverified result at " + xy + ". No retry today. Check the session log.");
+        abort("Unverified result at " + xy + ". No retry today. Check the session log. " + excerpt(response));
     }
     string [string] claims;
     string ledger = prefix() + "claims.txt";
     file_to_map(ledger, claims);
-    string gem = group(reward, 2);
-    gem = gem == "Hell rubies" ? "Hell ruby" : replace_all(create_matcher("s$", gem), "");
-    claims[current] = group(take, 1) + " " + gem + " at " + xy;
+    claims[current] = to_string(got, "%,d") + " " + gem + " at " + xy;
     if (!map_to_file(claims, ledger)) abort("Bonanza acquired but claim save failed. Check session log.");
     remove results[pending];
     remove results[current];
