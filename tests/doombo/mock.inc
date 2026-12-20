@@ -253,6 +253,10 @@ string sim_visit_url(string url,boolean post){
  if(post && url=="choice.php?whichchoice=1658&option=1&pwd"){
    if(my_ascensions()!=801 && get_property("simOffer")!="true")abort("Unexpected second bonanza");
    used+=1;
+   // lastgems: the vein's final 100, worded differently. nogems: nothing arrives.
+   if(get_property("simTake")=="nogems")return "Something else happened";
+   if(get_property("simTake")=="lastgems"){emeralds+=100;return "You scoop up what is left. You acquire Hell emerald (100)";}
+   emeralds+=1000;
    return "You take 1,000 gems. You acquire 1,000 Hell emeralds";
  }
  if(post && url=="choice.php?pwd&whichchoice=1647&option=1"){used+=1;if(find(create_matcher("pos=[78][0-9],0",last_poi)))diamonds+=5;else gems+=5;return "ok";}
