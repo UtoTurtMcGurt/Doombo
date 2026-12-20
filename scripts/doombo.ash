@@ -1001,6 +1001,46 @@ int pile_requirement(string xy) {
     return req[xy];
 }
 
+// Familiars worth trying for resistance. Looked up by name because older KoLmafia
+// versions don't know the Souls, and an unknown name would fail the maximizer.
+string [int] res_familiars = split_string("Exotic Parrot,Gross Prophet,Flame-Broiled Soul,Flash-Frozen Soul,Bile-Drowned Soul,Oblivion-Haunted Soul,Lard-Bound Soul", ",");
+
+familiar res_familiar(string name) {
+    familiar f = to_familiar(name);
+    return to_lower_case(to_string(f)) == to_lower_case(name) ? f : $familiar[none];
+}
+
+// Maximizer options for one element. It picks the strongest, so only offer owned
+// familiars whose resistance KoLmafia can calculate.
+string res_switches(string mod) {
+    string spec;
+    foreach i, name in res_familiars {
+        familiar f = res_familiar(name);
+        if (f == $familiar[none] || !have_familiar(f)) continue;
+        if (f == $familiar[Exotic Parrot] || numeric_modifier(f, mod, 100, $item[none]) > 0) spec += ", switch " + f;
+    }
+    return spec;
+}
+
+boolean familiars_noted;
+void note_unknown_familiars() {
+    if (familiars_noted) return;
+    familiars_noted = true;
+    foreach i, name in res_familiars {
+        familiar f = res_familiar(name);
+        if (f == $familiar[none] || !have_familiar(f)) continue;
+        float total = 0;
+        foreach el in $strings[Hot,Cold,Stench,Spooky,Sleaze] total += numeric_modifier(f, el + " Resistance", 100, $item[none]);
+        if (total <= 0) print("Not using " + f + ": this KoLmafia version doesn't know its resistances yet.", "orange");
+    }
+}
+
+boolean res_familiar_out() {
+    foreach i, name in res_familiars
+        if (my_familiar() != $familiar[none] && my_familiar() == res_familiar(name)) return true;
+    return false;
+}
+
 void pile_hint(int id, string el, string html) {
     string mod = el + " Resistance";
     matcher gate = create_matcher("(?i)requires +([0-9]+) +" + mod + "\\b", mine_text(html));
@@ -1018,8 +1058,7 @@ void pile_hint(int id, string el, string html) {
     print((live ? "Live" : (known[id]>0 ? "Cached" : "Sheet only")) + " requirement " + req + ". Gap " + max(0,req-current) + ".");
     print("Estimated yield " + (2*req) + " gems based on twice the requirement.");
     if (current >= req || handling_choice() || current_round() != 0) return;
-    string spec = to_lower_case(el) + " res, -tie";
-    if (have_familiar($familiar[Exotic Parrot])) spec += ", switch Exotic Parrot";
+    string spec = to_lower_case(el) + " res, -tie" + res_switches(mod);
     if (!maximize(spec,true)) return;
     int projected = to_int(numeric_modifier("Generated:_spec",mod));
     print("Simulated gear and familiar " + projected + ". Remaining gap " + max(0,req-projected) + ".");
@@ -1220,9 +1259,7 @@ record pile_target {
 string pile_mod(int el) { return regions[el] + " Resistance"; }
 
 string pile_spec(int el) {
-    string spec = regions[el] + " res, -tie";
-    if (have_familiar($familiar[Exotic Parrot])) spec += ", switch Exotic Parrot";
-    return spec;
+    return regions[el] + " res, -tie" + res_switches(pile_mod(el));
 }
 
 int pile_res(int el) { return to_int(numeric_modifier(pile_mod(el))); }
@@ -1304,8 +1341,8 @@ int pile_score(pile_target p) {
 }
 
 void lower_pile_res(string mode) {
-    if (my_familiar()==$familiar[Exotic Parrot] && !use_familiar($familiar[none]))
-        abort("Cannot temporarily dismiss the parrot.");
+    if (res_familiar_out() && !use_familiar($familiar[none]))
+        abort("Cannot temporarily dismiss " + my_familiar() + ".");
     string spec="-tie, -familiar";
     foreach el,name in regions if (el>1 && (mode=="all" || mode==name)) spec+=", -1 "+name+" res";
     if (!maximize(spec,false)) abort("Could not minimize resistance.");
@@ -1378,6 +1415,7 @@ void run_piles(string command,string [int] meta) {
     }
     pile_guard(leg,start,meat);
     if (count(ids)==0) { print("No remaining pile locations in this map."); return; }
+    note_unknown_familiars();
     boolean restored=true;
     // With the public list, only unlisted piles need scanning at low resistance.
     boolean listed = spend && count(listed_req)>0;

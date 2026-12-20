@@ -9,6 +9,7 @@ try {
     New-Item -ItemType Directory -Path scripts,data,sessions | Out-Null
     Copy-Item $source scripts/doombo.ash
     Copy-Item "$PSScriptRoot/doombo/Offline.java" .
+    Copy-Item "$PSScriptRoot/doombo/familiars.ash" scripts/familiars.ash
     $script = Get-Content $source -Raw
     foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory','last_monster','get_locket_monsters','current_round','run_combat','my_maxhp','my_mp','use_skill','closet_amount','storage_amount') {
         $script = $script -replace ("\b"+$fn+"\("),("sim_"+$fn+"(")
@@ -193,6 +194,14 @@ try {
         'reset+forget+steady:auto 100 max 25 nocombat nopicks'='300,0 +60 Hell sapphire'
         'auto minpile 1000'='doombo auto minpile GEMS'
         'auto minpile 20'='Smallest pile before diamond veins: 20 gems.'
+        # Resistance familiars at 20 pounds: parrot +1, prophet +2, Souls +3. newsouls
+        # are owned, but KoLmafia has no resistances for them, so they come before souls.
+        'familiars none'='SPEC stench res, -tie = 0'
+        'familiars parrot'='SPEC stench res, -tie, switch Exotic Parrot = 1'
+        'familiars parrot prophet'='SPEC stench res, -tie, switch Exotic Parrot, switch Gross Prophet = 2'
+        'familiars parrot newsouls'='SPEC stench res, -tie, switch Exotic Parrot = 1'
+        'familiars parrot prophet souls'='SPEC stench res, -tie, switch Exotic Parrot, switch Gross Prophet, switch Flash-Frozen Soul, switch Lard-Bound Soul = 3'
+        'familiars souls'='SPEC cold res, -tie, switch Flame-Broiled Soul, switch Oblivion-Haunted Soul = 3'
         # These replace the fixture map, so they stay last.
         'feed:map full'='The download disagrees with the saved map.'
         'nomap:map full'=' UTC: 5 rooms, 2 walls, 7 rows in 2 page(s).'
@@ -277,6 +286,11 @@ try {
             ($key -match '^gems survey' -and (!$out.Contains('#1 cold 100,0 requires 51') -or !$out.Contains('Measured hot 200,0 requires 45'))) -or
             ($key -match 'each 1' -and (!$out.Contains('Hell ruby +90') -or !$out.Contains('Hell sapphire +60'))) -or
             ($key -match '1680000' -and (!$out.Contains('already open') -or !$out.Contains('Dig 1 at 8,0'))) -or
+            ($key -match '^familiars' -and ([regex]::Matches($out,'(?m)^SPEC ').Count -ne 5 -or !$out.Contains('ACTIVE none false') -or $out -match 'ACTIVE (?!none).* false' -or $out -match 'Unknown familiar')) -or
+            ($key -match '^familiars' -and [regex]::Matches($out,"doesn't know its resistances").Count -ne $(if ($key -match 'newsouls') {5} else {0})) -or
+            ($key -match '^familiars' -and [regex]::Matches($out,'(?m)^ACTIVE (?!none).* true').Count -ne @{'none'=0;'parrot'=1;'parrot prophet'=2;'parrot newsouls'=6;'parrot prophet souls'=7;'souls'=5}[$key.Substring(10)]) -or
+            ($key -eq 'familiars parrot prophet' -and (!$out.Contains('SPEC cold res, -tie, switch Exotic Parrot = 1') -or !$out.Contains('switch Gross Prophet = 2'))) -or
+            ($key -match '^familiars.* souls' -and [regex]::Matches($out,'(?m)^SPEC .* = 3\r?$').Count -ne 5) -or
             ($key -match ' doombo| gems$' -and $out.Contains('seal tooth')) -or
             ($key -match ' gems$' -and $out.Contains('infernal chisel'))) { throw "$key failed. $out" }
         Write-Output "PASS $key"

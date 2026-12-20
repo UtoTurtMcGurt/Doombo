@@ -5,6 +5,38 @@ import net.sourceforge.kolmafia.textui.*;
 import net.sourceforge.kolmafia.preferences.Preferences;
 
 class Offline {
+    static final String[] SOULS = {"Flame-Broiled", "Flash-Frozen", "Bile-Drowned", "Oblivion-Haunted", "Lard-Bound"};
+    static final String[][] RESISTS = {{"Cold", "Spooky"}, {"Sleaze", "Stench"}, {"Hot", "Spooky"}, {"Sleaze", "Cold"}, {"Stench", "Hot"}};
+
+    // Runs the script's own familiar code against KoLmafia's real maximizer.
+    static void familiars(String owned) {
+        var set = java.util.Arrays.asList(owned.split(" "));
+        var terrarium = new java.util.ArrayList<FamiliarData>();
+        if (set.contains("parrot")) terrarium.add(FamiliarData.registerFamiliar(72, 400));
+        if (set.contains("prophet")) terrarium.add(FamiliarData.registerFamiliar(331, 400));
+        for (int i = 0; i < 5; i++) if (set.contains("souls") || set.contains("newsouls")) {
+            // KoLmafia learns the name from the terrarium before it has the modifiers.
+            String name = SOULS[i] + " Soul";
+            if (net.sourceforge.kolmafia.persistence.FamiliarDatabase.getFamiliarName(9001 + i) == null)
+                net.sourceforge.kolmafia.persistence.FamiliarDatabase.registerFamiliar(9001 + i, name, "x.gif");
+            terrarium.add(FamiliarData.registerFamiliar(9001 + i, 400));
+            if (set.contains("souls"))
+                net.sourceforge.kolmafia.persistence.ModifierDatabase.overrideModifier(ModifierType.FAMILIAR, name,
+                    RESISTS[i][0] + " Resistance: [floor(W/10)+1], " + RESISTS[i][1] + " Resistance: [floor(W/10)+1]");
+        }
+        for (var familiar : terrarium) KoLCharacter.addFamiliar(familiar);
+        var script = new AshRuntime();
+        if (!script.validate(new File("scripts/familiars.ash"), null)) throw new Error("Invalid familiar test");
+        script.execute("main", new Object[]{"specs"});
+        for (var familiar : terrarium) {
+            KoLCharacter.setFamiliar(familiar);
+            script.execute("main", new Object[]{"active"});
+        }
+        KoLCharacter.setFamiliar(FamiliarData.NO_FAMILIAR);
+        script.execute("main", new Object[]{"active"});
+        for (var familiar : terrarium) KoLCharacter.removeFamiliar(familiar);
+    }
+
     public static void main(String[] commands) throws Exception {
         try {
             RequestLogger.openCustom(System.out);
@@ -86,6 +118,11 @@ class Offline {
                 else if (KoLCharacter.getAscensions() >= 803) KoLCharacter.setAscensions(802);
                 Preferences.setString("simHp", set.contains("lowhp") ? "1000" : "");
                 KoLmafia.forceContinue();
+                if (command.startsWith("familiars ")) {
+                    System.out.println("TEST " + command);
+                    familiars(command.substring(10));
+                    continue;
+                }
                 var script = new AshRuntime();
                 if (!script.validate(new File("scripts/test.ash"), null)) throw new Error("Invalid test script");
                 System.out.println("TEST " + command);
