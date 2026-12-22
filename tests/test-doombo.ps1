@@ -11,7 +11,7 @@ try {
     Copy-Item "$PSScriptRoot/doombo/Offline.java" .
     Copy-Item "$PSScriptRoot/doombo/familiars.ash" scripts/familiars.ash
     $script = Get-Content $source -Raw
-    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory','last_monster','get_locket_monsters','current_round','run_combat','my_maxhp','my_mp','use_skill','closet_amount','storage_amount') {
+    foreach ($fn in 'my_inebriety','visit_url','cli_execute','item_amount','my_meat','have_effect','use','buy','mall_price','can_interact','have_skill','equip','can_equip','equipped_item','my_hp','my_adventures','total_turns_played','get_inventory','last_monster','get_locket_monsters','current_round','run_combat','my_maxhp','my_mp','use_skill','closet_amount','storage_amount','cli_execute_output','put_shop','shop_amount','shop_price','have_shop','display_amount') {
         $script = $script -replace ("\b"+$fn+"\("),("sim_"+$fn+"(")
     }
     $script=$script.Replace('get_property("_lastCombatWon").to_boolean()', 'true').Replace('session_logs(', 'sim_session_logs(')
@@ -207,6 +207,21 @@ try {
         'familiars parrot newsouls'='SPEC stench res, -tie, switch Exotic Parrot = 1'
         'familiars parrot prophet souls'='SPEC stench res, -tie, switch Exotic Parrot, switch Gross Prophet, switch Flash-Frozen Soul, switch Lard-Bound Soul = 3'
         'familiars souls'='SPEC cold res, -tie, switch Flame-Broiled Soul, switch Oblivion-Haunted Soul = 3'
+        # Flip: picks cost 800,000 + 80,000 a tier with a coupon (100 from the mall after
+        # the held one). Others sell at 1,875,000, so a pick needs to cost 1,774,999 or less.
+        'fresh:flip preview'='10 picks for about 11,600,900 Meat, about 7,149,090 profit'
+        'fresh:flip preview 20'='Pick 14 would cost 1,840,100 Meat, leaving less than 100,000 profit.'
+        'fresh+nomall:flip preview'='No pickaxes in other mall stores'
+        'fresh:flip 3'='Flip: bought 3 pick(s) for 2,640,200 Meat, listed 2. Store holds 2 at 1,874,999 Meat. Holding 1.'
+        'fresh+display+falling:flip 3'='Flip: bought 1 pick(s) for 800,000 Meat, listed 1. Store holds 1 at 900,000 Meat. Holding 0.'
+        'fresh+lowmall:flip 3'='Nothing worth flipping.'
+        'fresh+poor:flip 3'='Meat is low'
+        'fresh+shut:flip 3'='Cannot verify Uncle P''s price'
+        'fresh+noshop:flip 3'='You need a mall store'
+        'flip keep 2'='Keeping 2 pick(s) out of flips.'
+        'display:flip preview 1'='Kept in inventory: 1.'
+        'flip keep 1'='Keeping 1 pick(s) out of flips.'
+        'flip 3 now'='doombo flip preview [PICKS]'
         # These replace the fixture map, so they stay last.
         'feed:map full'='The download disagrees with the saved map.'
         'nomap:map full'=' UTC: 5 rooms, 2 walls, 7 rows in 2 page(s).'
@@ -298,6 +313,12 @@ try {
             ($key -match '^familiars.* souls' -and [regex]::Matches($out,'(?m)^SPEC .* = 3\r?$').Count -ne 5) -or
             ($key -match 'lastgems' -and (!$out.Contains('Auto: piles') -or !$out.Contains('Adventures 579 -> 577.'))) -or
             ($key -match 'nogems' -and ($out.Contains('Auto: piles') -or $out.Contains('Collected'))) -or
+            ($key -match 'flip preview' -and ($out -cmatch 'Next pick|Listed [0-9]|Flip: bought' -or !$out.Contains('Preview only'))) -or
+            ($key -eq 'fresh:flip preview' -and (!$out.Contains('Pick 1: 800,000 Meat (held coupon), about 1,074,999 profit.') -or !$out.Contains('Pick 10: 1,520,100 Meat (coupon 100)') -or !$out.Contains('The first 1 pick(s) bought stay in inventory'))) -or
+            ($key -eq 'fresh:flip 3' -and ([regex]::Matches($out,'Listed 1 pick').Count -ne 2 -or $out -match 'Store holds 2 at (?!1,874,999)')) -or
+            ($key -match 'falling' -and (!$out.Contains('Listing at cost plus margin') -or !$out.Contains('more than the 749,999 a flip allows'))) -or
+            ($key -match ':flip' -and $key -notmatch 'flip 3$' -and $out.Contains('Flip: bought ')) -or
+            ($key -match 'lowmall|poor|shut|noshop|nomall' -and $out.Contains('Next pick: ')) -or
             ($key -match ' doombo| gems$' -and $out.Contains('seal tooth')) -or
             ($key -match ' gems$' -and $out.Contains('infernal chisel'))) { throw "$key failed. $out" }
         Write-Output "PASS $key"
