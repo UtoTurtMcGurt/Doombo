@@ -110,7 +110,7 @@ Run `doombo mine` for a live price, inventory, daily counter and wall inspection
 | Command | Effect |
 |---|---|
 | `doombo flip preview [PICKS]` | Show the plan: the cheapest pickaxe in another store, the listing price, each pick's cost with its coupon, the profit per pick and where buying would stop. Buys and lists nothing. |
-| `doombo flip [PICKS]` | Buy up to PICKS picks (default 10, at most 99) and list each one as soon as it arrives. |
+| `doombo flip [PICKS]` | Buy up to PICKS picks (default 5, at most 99) and list each one as soon as it arrives. |
 | `doombo flip keep N` | Set how many picks are never listed (default 1). Picks in the display case count first. |
 
 Each pick is bought only while its cost, coupon included, is at least 100,000 Meat under the listing price. Buying also stops when a pick would leave less than 1,000,000 Meat on hand. The listing price is one Meat under the cheapest pick in another store, from a fresh mall search before each listing. Your own listing is skipped, so flip never undercuts itself. If the market falls below a pick's cost plus 100,000, the picks are listed at that floor instead.
