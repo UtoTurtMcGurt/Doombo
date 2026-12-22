@@ -35,7 +35,8 @@ int [item] sim_get_inventory(){
  stock[$item[seal tooth]]=used;
  return stock;
 }
-int cash=20000000;
+// poor: too little Meat to flip a pick.
+int cash=get_property("simPoor")=="true" ? 1500000 : 20000000;
 int picks=0;
 int shards=0;
 int bought=0;
@@ -278,3 +279,27 @@ string sim_visit_url(string url,boolean post){
  abort("Unexpected request "+url);
  return "";
 }
+// The mall store and pick listings for flip. nomall: nobody sells picks. lowmall: they
+// sell for 850,000. falling: they drop to 850,000 after the first search. display: one
+// pick is in the display case. noshop: no store.
+int shopq=0;
+int shopp=0;
+int searches=0;
+string sim_cli_execute_output(string cmd){
+ if(cmd!="searchmall Crimbonium pickaxe")abort("Unexpected command "+cmd);
+ searches+=1;
+ string m=get_property("simMall");
+ if(m=="none")return "No results found.";
+ int low=m=="low" || (m=="falling" && searches>1) ? 850000 : 1875000;
+ string out=shopq>0 ? "Crimbonium pickaxe ("+to_string(shopq,"%,d")+" @ "+to_string(shopp,"%,d")+"): freedumb's store\n" : "";
+ return out+"Crimbonium pickaxe (4 @ "+to_string(low+25000,"%,d")+"): Bob's\nCrimbonium pickaxe (1 limit 1 @ "+to_string(low,"%,d")+"): Ann's\n";
+}
+boolean sim_have_shop(){return get_property("simNoShop")!="true";}
+boolean sim_put_shop(int price,int limit,int qty,item it){
+ if(it!=to_item(12415) || qty>picks)abort("Unexpected listing of "+qty+" "+it);
+ picks-=qty;shopq+=qty;shopp=price;
+ return true;
+}
+int sim_shop_amount(item it){return it==to_item(12415)?shopq:0;}
+int sim_shop_price(item it){return it==to_item(12415)?shopp:0;}
+int sim_display_amount(item it){return it==to_item(12415) && get_property("simDisplay")=="true" ? 1 : display_amount(it);}

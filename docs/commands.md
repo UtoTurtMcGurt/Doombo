@@ -103,6 +103,24 @@ Run `doombo mine` for a live price, inventory, daily counter and wall inspection
 | `doombo gems` | Summarize the saved map, resistance and combat options by region. |
 | `doombo gems cold` | Simulate gear for one element without changing outfits. Also accepts hot, spooky, stench or sleaze. |
 
+## Flipping pickaxes
+
+`doombo flip` buys pickaxes from Uncle P's and lists them in your mall store. It is not part of `auto` or LoopTheSea.
+
+| Command | Effect |
+|---|---|
+| `doombo flip preview [PICKS]` | Show the plan: the cheapest pickaxe in another store, the listing price, each pick's cost with its coupon, the profit per pick and where buying would stop. Buys and lists nothing. |
+| `doombo flip [PICKS]` | Buy up to PICKS picks (default 10, at most 99) and list each one as soon as it arrives. |
+| `doombo flip keep N` | Set how many picks are never listed (default 1). Picks in the display case count first. |
+
+Each pick is bought only while its cost, coupon included, is at least 100,000 Meat under the listing price. Buying also stops when a pick would leave less than 1,000,000 Meat on hand. The listing price is one Meat under the cheapest pick in another store, from a fresh mall search before each listing. Your own listing is skipped, so flip never undercuts itself. If the market falls below a pick's cost plus 100,000, the picks are listed at that floor instead.
+
+Purchases reuse the `mine run` checks: the live Uncle P tier must match the discounts, pants are worn for the discount, and a held coupon is used first. Another coupon is bought only when it costs less than the 10% it saves. Flip's picks count in the leg's pickaxe record, so later picks in the leg cost more for `auto` and `mine run` too. They also count in the daily purchase record, so after a flip `auto` and `mine run` usually buy no more picks that day. Flip itself ignores the `mine cap` limit.
+
+Picks you already hold above the reserve are listed too. Picks in inventory can be destroyed by inventory cleaners, so keep the reserve in the display case: `display put 1 Crimbonium pickaxe`.
+
+Flip stops without buying if Uncle P's price can't be verified, no other store sells picks, you have no mall store, or Meat is low.
+
 ## Spending rules
 
 The full syntax is `doombo mine run MAX_PICK_PRICE TOTAL_MEAT MAX_DIGS [jelly|toast] [REGION]`. Run `doombo update` for recently opened room IDs. The script skips those rooms, recent logged submissions and walls previously submitted by the script. A server reply that shows no shard and no clear stale-wall explanation ends the run. Check the printed response before trying another wall.

@@ -84,6 +84,10 @@ class Offline {
                 Preferences.setString("simShop", shop);
                 Preferences.setString("simTake", set.contains("lastgems") ? "lastgems" : set.contains("nogems") ? "nogems" : "");
                 Preferences.setBoolean("simShut", set.contains("shut"));
+                Preferences.setString("simMall", set.contains("nomall") ? "none" : set.contains("lowmall") ? "low" : set.contains("falling") ? "falling" : "");
+                Preferences.setBoolean("simDisplay", set.contains("display"));
+                Preferences.setBoolean("simNoShop", set.contains("noshop"));
+                Preferences.setBoolean("simPoor", set.contains("poor"));
                 Preferences.setBoolean("simHoard", set.contains("hoard"));
                 Preferences.setBoolean("simStuck", set.contains("stuck"));
                 // list, badlist: the public pile list loads, or returns junk. forget: no measured piles.

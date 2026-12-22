@@ -578,6 +578,7 @@ record mining_run {
     boolean windfall; // a dig gave 11 or 111 picks
     boolean gentle;  // auto: stop digging, not the whole run, when nothing is at stake
     int cap;         // daily paid pick cap for this run
+    int worth;       // flip: most a pick may cost, coupon included (0 = no limit)
 };
 
 // Picks and Meat spent this leg, shared by mine run and auto. Values: "PICKS MEAT".
@@ -686,6 +687,11 @@ boolean purchase_pick(mining_run run) {
         expected = initial - (coupon_cost >= 0 ? base / 10 : 0) - (extra_cost >= 0 ? base / 10 : 0);
         int all_in = expected + max(0, coupon_cost) + max(0, extra_cost);
         print("Next pick: " + expected + " Meat, " + all_in + " with purchased discounts.");
+        if (run.worth > 0 && all_in > run.worth) {
+            print("Next pick would cost " + to_string(all_in, "%,d") + " Meat with discounts, more than the " +
+                to_string(run.worth, "%,d") + " a flip allows. Stopping.");
+            return false;
+        }
         if (expected > run.ceiling || all_in > min(my_meat(), run.budget - run.spent)) return false;
         if (coupon_cost < 0 || acquire_supply(run, coupon, coupon_cost)) break;
         // Sold out or at the shop's daily limit. Retry once at a fresh price, then do without.
@@ -1828,6 +1834,7 @@ void zone_drops() {
 
 void help_doombo() {
     print("Auto: auto preview [RESERVE] shows the plan. auto RESERVE [max ADVENTURES] [nocombat] [nopicks] buys and digs up to 3 pickaxes a leg, then runs bonanza, piles, veins and diamond-room fights. auto minpile GEMS sets the smallest pile taken before diamond veins.");
+    print("Flip: flip preview [PICKS] shows the plan. flip [PICKS] buys pickaxes from Uncle P's and lists them just under the cheapest other store, stopping when a pick would leave under 100,000 profit. flip keep N sets the picks never listed (default 1).");
     print("Map: map downloads new rooms, walls and points of interest. map full starts over. No adventures.");
     print("Piles: gems preview|survey ELEMENT|all [scan N] or gems run ELEMENT|all MAX_TURNS [reserve N] [each N] [scan N] [min GEMS] [buffs] [potions]");
     print("Reports: status, plan, log [2], drops, rares, scan, bolds, gems [ELEMENT], piles ELEMENT [COUNT], inspect X,Y");
@@ -2733,6 +2740,211 @@ void auto_picks() {
     }
 }
 
+// doombo flip: buy pickaxes from Uncle P's and list them in your mall store.
+// The leg's tier is shared with mine run and auto, so their picks raise the price too.
+int flip_margin = 100000;   // least profit a pick must leave
+int flip_floor = 1000000;   // Meat always kept on hand
+int flip_default = 10;
+
+// Picks never listed or dug. The display case counts first.
+int pick_reserve() {
+    string saved = get_property("doomboPickReserve");
+    return saved == "" ? 1 : max(1, to_int(saved));
+}
+
+int reserve_left() {
+    return max(0, pick_reserve() - display_amount(to_item(12415)));
+}
+
+// Cheapest pickaxe in another store, from a fresh mall search. 0 if there is none.
+// Your own listing is skipped, so flip never undercuts itself.
+int cheapest_pick() {
+    item pick = to_item(12415);
+    int own = shop_amount(pick) > 0 ? shop_price(pick) : 0;
+    string own_qty = to_string(shop_amount(pick), "%,d");
+    boolean skipped = false;
+    int best = 0;
+    matcher rows = create_matcher("(?m)^Crimbonium pickaxe \\(([0-9,]+|unlimited|unknown)(?: limit [0-9,]+)? @ ([0-9,]+)\\)",
+        cli_execute_output("searchmall Crimbonium pickaxe"));
+    while (find(rows)) {
+        int price = to_int(group(rows, 2));
+        if (!skipped && own > 0 && price == own && group(rows, 1) == own_qty) { skipped = true; continue; }
+        if (price > 0 && (best == 0 || price < best)) best = price;
+    }
+    return best;
+}
+
+record flip_plan {
+    int cheapest;
+    int sell;          // listing price: one Meat under the cheapest other listing
+    int held;          // picks in inventory now
+    int keep;          // of those, kept back for the reserve
+    int [int] cost;    // each pick's expected cost, coupon included
+    string [int] how;
+    string why;        // asked, margin, meat, price or market
+    string stop;
+};
+
+flip_plan plan_flip(int wanted, int budget) {
+    flip_plan plan;
+    if (!cli_execute("refresh inventory")) abort("Cannot verify pickaxe inventory.");
+    plan.held = item_amount(to_item(12415));
+    plan.keep = min(plan.held, reserve_left());
+    plan.cheapest = cheapest_pick();
+    if (plan.cheapest <= 0) {
+        plan.why = "market";
+        plan.stop = "No pickaxes in other mall stores, so there is no price to sell at.";
+        return plan;
+    }
+    plan.sell = plan.cheapest - 1;
+    int fixed = have_skill(to_skill(6035)) ? 5 : 0;
+    int pants = mining_pants() == $item[none] ? 0 : 5;
+    boolean black = have_effect($effect[Black Day]) > 0;
+    int active = fixed + (pants > 0 && equipped_item($slot[pants]) == mining_pants() ? 5 : 0) + (black ? 10 : 0) +
+        (have_effect($effect[Sleazy Jellied]) > 0 ? 10 : 0);
+    int quote = pick_quote();
+    int base = round(quote * 100.0 / (100 - active));
+    if (base < 1000000 || base % 100000 != 0 || base / 100 * (100 - active) != quote) {
+        plan.why = "price";
+        plan.stop = "Uncle P's pickaxe price could not be verified.";
+        return plan;
+    }
+    item ticket = $item[post-holiday sale coupon];
+    int held = item_amount(ticket);
+    int spent = 0;
+    for i from 1 upto wanted {
+        int coupon = 0;
+        string how = "held coupon";
+        if (i == 1 && black) { held += 1; how = "Black Day"; }
+        else if (i > held) {
+            int market = can_interact() ? mall_price(ticket) : 0;
+            coupon = market > 0 && market < base / 10 ? market : -1;
+            how = coupon >= 0 ? "coupon " + to_string(coupon, "%,d") : "no coupon";
+        }
+        int all_in = base / 100 * (100 - fixed - pants - (coupon >= 0 ? 10 : 0)) + max(0, coupon);
+        if (all_in > plan.sell - flip_margin) {
+            plan.why = "margin";
+            plan.stop = "Pick " + i + " would cost " + to_string(all_in, "%,d") + " Meat, leaving less than " +
+                to_string(flip_margin, "%,d") + " profit.";
+            return plan;
+        }
+        if (spent + all_in > budget) {
+            plan.why = "meat";
+            plan.stop = "Pick " + i + " would leave less than " + to_string(flip_floor, "%,d") + " Meat on hand.";
+            return plan;
+        }
+        plan.cost[i] = all_in;
+        plan.how[i] = how;
+        spent += all_in;
+        base += 100000;
+    }
+    plan.why = "asked";
+    plan.stop = "Stopping at " + wanted + " picks as asked.";
+    return plan;
+}
+
+void print_flip(flip_plan plan) {
+    if (plan.sell > 0)
+        print("Cheapest pickaxe in another store: " + to_string(plan.cheapest, "%,d") + " Meat. Listing at " + to_string(plan.sell, "%,d") + ".");
+    int total = 0;
+    int profit = 0;
+    foreach i, c in plan.cost {
+        print("Pick " + i + ": " + to_string(c, "%,d") + " Meat (" + plan.how[i] + "), about " + to_string(plan.sell - c, "%,d") + " profit.");
+        total += c;
+        profit += plan.sell - c;
+    }
+    if (count(plan.cost) > 0)
+        print(count(plan.cost) + " picks for about " + to_string(total, "%,d") + " Meat, about " + to_string(profit, "%,d") +
+            " profit if they sell at that price.");
+    if (plan.why == "asked") print(plan.stop); else print(plan.stop, "orange");
+    print("Reserve: " + pick_reserve() + " pick(s) are never listed. Display case: " + display_amount(to_item(12415)) +
+        ". Kept in inventory: " + reserve_left() + ". Change with doombo flip keep N.");
+    if (reserve_left() > 0)
+        print("Tip: display put 1 Crimbonium pickaxe keeps the reserve away from flip, auto and inventory cleaners.", "orange");
+    if (reserve_left() > plan.held && count(plan.cost) > 0)
+        print("The first " + min(count(plan.cost), reserve_left() - plan.held) + " pick(s) bought stay in inventory for the reserve.");
+    if (plan.held > plan.keep) print("Also lists " + (plan.held - plan.keep) + " pick(s) you already hold.");
+}
+
+// List every pick above the reserve at one price. Returns how many were added.
+int list_picks(int price) {
+    item pick = to_item(12415);
+    if (!cli_execute("refresh inventory")) abort("Cannot verify pickaxe inventory.");
+    int n = item_amount(pick) - reserve_left();
+    if (n <= 0) return 0;
+    int before = shop_amount(pick);
+    if (!put_shop(price, 0, n, pick) || shop_amount(pick) != before + n)
+        abort("Could not confirm the mall listing of " + n + " pick(s). Check your store and inventory.");
+    print("Listed " + n + " pick(s) at " + to_string(price, "%,d") + " Meat. Store holds " + shop_amount(pick) + ".");
+    return n;
+}
+
+void run_flip(int wanted) {
+    item pick = to_item(12415);
+    if (!can_interact()) abort("Flipping needs mall access.");
+    if (!have_shop()) abort("You need a mall store to flip pickaxes.");
+    if (current_round() != 0 || handling_choice()) abort("Finish your encounter before flipping.");
+    int budget = my_meat() - flip_floor;
+    flip_plan plan = plan_flip(wanted, budget);
+    print_flip(plan);
+    if (plan.why == "market") abort("No mall price for pickaxes. Nothing bought.");
+    if (plan.why == "price") abort("Cannot verify Uncle P's price. Nothing bought.");
+    if (count(plan.cost) == 0 && plan.why == "meat") abort("Meat is low: keep " + to_string(flip_floor, "%,d") + " on hand. Nothing bought.");
+    mining_run run;
+    run.worth = plan.sell - flip_margin;
+    run.ceiling = run.worth;
+    run.budget = max(0, budget);
+    run.daily = picks_today();
+    // Flip ignores the digging cap, but its picks still count in the daily record.
+    run.cap = run.daily + wanted;
+    run.start_turns = my_adventures();
+    run.leg = leg_key();
+    item original = equipped_item($slot[pants]);
+    int listed = 0;
+    int top = 0;
+    try {
+        // Picks already held go up first, so none sit in inventory.
+        listed += list_picks(plan.sell);
+        if (count(plan.cost) == 0) print("Nothing worth flipping.", "orange");
+        else while (run.purchased < wanted) {
+            int before = run.spent;
+            if (!purchase_pick(run)) break;
+            top = max(top, run.spent - before);
+            // List right away, at today's market but never under cost plus the margin.
+            int fresh = cheapest_pick();
+            if (fresh <= 0) abort("Pickaxe listings vanished from the mall. The new pick is in inventory.");
+            int price = max(fresh - 1, top + flip_margin);
+            if (price > fresh - 1) print("The market fell to " + to_string(fresh, "%,d") + ". Listing at cost plus margin.", "orange");
+            listed += list_picks(price);
+            run.worth = fresh - 1 - flip_margin;
+            run.ceiling = run.worth;
+        }
+    } finally {
+        if (equipped_item($slot[pants]) != original && !equip($slot[pants], original))
+            print("Restore pants manually: " + original, "red");
+        print("Flip: bought " + run.purchased + " pick(s) for " + to_string(run.spent, "%,d") + " Meat, listed " + listed +
+            ". Store holds " + shop_amount(pick) + " at " + to_string(shop_price(pick), "%,d") + " Meat. Holding " + item_amount(pick) + ".");
+    }
+}
+
+void flip_command(string command) {
+    matcher keep = create_matcher("^flip keep ([1-9][0-9]?)$", command);
+    if (find(keep)) {
+        set_property("doomboPickReserve", group(keep, 1));
+        print("Keeping " + pick_reserve() + " pick(s) out of flips.");
+        return;
+    }
+    matcher args = create_matcher("^flip(?: (preview))?(?: ([1-9][0-9]?))?$", command);
+    if (!find(args)) {
+        print("doombo flip preview [PICKS], doombo flip [PICKS] (default " + flip_default + ") or doombo flip keep N");
+        return;
+    }
+    int wanted = group(args, 2) == "" ? flip_default : to_int(group(args, 2));
+    if (group(args, 1) == "") { run_flip(wanted); return; }
+    print_flip(plan_flip(wanted, my_meat() - flip_floor));
+    print("Preview only. Nothing bought or listed.");
+}
+
 // Smallest pile worth taking before diamond veins, in gems. A vein turn gives
 // about 4.5 diamonds, worth roughly 14 to 22 elemental gems in December 2026.
 int min_pile() {
@@ -3033,6 +3245,7 @@ void main(string command) {
     command = replace_all(create_matcher("^ | $", command), "");
     if (command == "drops") { zone_drops(); return; }
     if (command == "auto" || starts_with(command, "auto ")) { auto_run(command); return; }
+    if (command == "flip" || starts_with(command, "flip ")) { flip_command(command); return; }
     if (command == "map" || command == "map full") { download_map(command == "map full"); return; }
     if (command == "help") { help_doombo(); return; }
     if (command == "plan" || starts_with(command, "goal")) { plan(command); return; }
