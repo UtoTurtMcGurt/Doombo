@@ -2757,19 +2757,21 @@ int reserve_left() {
 }
 
 // Cheapest pickaxe in another store, from a fresh mall search. 0 if there is none.
-// Your own listing is skipped, so flip never undercuts itself.
+// searchmall prints one line per price, such as "  3 @ 1,875,000 meat", with every
+// store at that price added together. Your own listing is taken out, so flip never
+// undercuts itself.
 int cheapest_pick() {
     item pick = to_item(12415);
     int own = shop_amount(pick) > 0 ? shop_price(pick) : 0;
-    string own_qty = to_string(shop_amount(pick), "%,d");
-    boolean skipped = false;
     int best = 0;
-    matcher rows = create_matcher("(?m)^Crimbonium pickaxe \\(([0-9,]+|unlimited|unknown)(?: limit [0-9,]+)? @ ([0-9,]+)\\)",
-        cli_execute_output("searchmall Crimbonium pickaxe"));
+    matcher rows = create_matcher("(?m)^\\s*([0-9,]+) @ ([0-9,]+) meat\\s*$", cli_execute_output("searchmall Crimbonium pickaxe"));
     while (find(rows)) {
+        int amount = to_int(group(rows, 1));
         int price = to_int(group(rows, 2));
-        if (!skipped && own > 0 && price == own && group(rows, 1) == own_qty) { skipped = true; continue; }
-        if (price > 0 && (best == 0 || price < best)) best = price;
+        // 16,777,215 is KoLmafia's "unlimited": Uncle P's own shop, not a seller.
+        if (amount >= 16777215) continue;
+        if (price == own) amount -= shop_amount(pick);
+        if (amount > 0 && price > 0 && (best == 0 || price < best)) best = price;
     }
     return best;
 }
