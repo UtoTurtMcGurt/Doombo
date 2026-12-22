@@ -209,7 +209,7 @@ try {
         'familiars souls'='SPEC cold res, -tie, switch Flame-Broiled Soul, switch Oblivion-Haunted Soul = 3'
         # Flip: picks cost 800,000 + 80,000 a tier with a coupon (100 from the mall after
         # the held one). Others sell at 1,875,000, so a pick needs to cost 1,774,999 or less.
-        'fresh:flip preview'='10 picks for about 11,600,900 Meat, about 7,149,090 profit'
+        'fresh:flip preview'='5 picks for about 4,800,400 Meat, about 4,574,595 profit'
         'fresh:flip preview 20'='Pick 14 would cost 1,840,100 Meat, leaving less than 100,000 profit.'
         'fresh+nomall:flip preview'='No pickaxes in other mall stores'
         'fresh:flip 3'='Flip: bought 3 pick(s) for 2,640,200 Meat, listed 2. Store holds 2 at 1,874,999 Meat. Holding 1.'
@@ -314,7 +314,7 @@ try {
             ($key -match 'lastgems' -and (!$out.Contains('Auto: piles') -or !$out.Contains('Adventures 579 -> 577.'))) -or
             ($key -match 'nogems' -and ($out.Contains('Auto: piles') -or $out.Contains('Collected'))) -or
             ($key -match 'flip preview' -and ($out -cmatch 'Next pick|Listed [0-9]|Flip: bought' -or !$out.Contains('Preview only'))) -or
-            ($key -eq 'fresh:flip preview' -and (!$out.Contains('Pick 1: 800,000 Meat (held coupon), about 1,074,999 profit.') -or !$out.Contains('Pick 10: 1,520,100 Meat (coupon 100)') -or !$out.Contains('The first 1 pick(s) bought stay in inventory'))) -or
+            ($key -eq 'fresh:flip preview' -and (!$out.Contains('Pick 1: 800,000 Meat (held coupon), about 1,074,999 profit.') -or !$out.Contains('Pick 5: 1,120,100 Meat (coupon 100)') -or $out.Contains('Pick 6:') -or !$out.Contains('The first 1 pick(s) bought stay in inventory'))) -or
             ($key -eq 'fresh:flip 3' -and ([regex]::Matches($out,'Listed 1 pick').Count -ne 2 -or $out -match 'Store holds 2 at (?!1,874,999)')) -or
             ($key -match 'falling' -and (!$out.Contains('Listing at cost plus margin') -or !$out.Contains('more than the 749,999 a flip allows'))) -or
             ($key -match ':flip' -and $key -notmatch 'flip 3$' -and $out.Contains('Flip: bought ')) -or

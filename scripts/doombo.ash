@@ -2744,7 +2744,7 @@ void auto_picks() {
 // The leg's tier is shared with mine run and auto, so their picks raise the price too.
 int flip_margin = 100000;   // least profit a pick must leave
 int flip_floor = 1000000;   // Meat always kept on hand
-int flip_default = 10;
+int flip_default = 5;
 
 // Picks never listed or dug. The display case counts first.
 int pick_reserve() {
