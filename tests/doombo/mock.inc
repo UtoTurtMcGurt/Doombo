@@ -291,8 +291,9 @@ string sim_cli_execute_output(string cmd){
  string m=get_property("simMall");
  if(m=="none")return "No results found.";
  int low=m=="low" || (m=="falling" && searches>1) ? 850000 : 1875000;
- string out=shopq>0 ? "Crimbonium pickaxe ("+to_string(shopq,"%,d")+" @ "+to_string(shopp,"%,d")+"): freedumb's store\n" : "";
- return out+"Crimbonium pickaxe (4 @ "+to_string(low+25000,"%,d")+"): Bob's\nCrimbonium pickaxe (1 limit 1 @ "+to_string(low,"%,d")+"): Ann's\n";
+ // KoLmafia's format: one line per price, all stores at that price added together.
+ string out=shopq>0 ? "  "+to_string(shopq,"%,d")+" @ "+to_string(shopp,"%,d")+" meat\n" : "";
+ return "Searching for \"Crimbonium pickaxe\"...\nSearch complete.\n16,777,215 @ 950,000 meat\n  1 @ "+to_string(low,"%,d")+" meat\n"+out+"  4 @ "+to_string(low+25000,"%,d")+" meat\n";
 }
 boolean sim_have_shop(){return get_property("simNoShop")!="true";}
 boolean sim_put_shop(int price,int limit,int qty,item it){
