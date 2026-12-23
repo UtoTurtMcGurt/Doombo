@@ -3005,10 +3005,12 @@ record auto_plan {
 
 // Largest pile first across every element still short, as a real run does.
 void preview_piles(auto_plan plan, boolean second, int least) {
+    boolean all = vein_gem() != 0;
+    if (all && second) return;
     int [int] gap;
     int [int] used;
     int [int] gained;
-    for el from 2 to 6 gap[el] = first_step(el) + (second ? 10000 : 0) - plan.stock[el];
+    for el from 2 to 6 gap[el] = all ? 999999 : first_step(el) + (second ? 10000 : 0) - plan.stock[el];
     while (plan.left > 0) {
         int best = 0;
         int size = 0;
@@ -3025,7 +3027,7 @@ void preview_piles(auto_plan plan, boolean second, int least) {
         plan.left -= 1;
     }
     for el from 2 to 6 if (used[el] > 0)
-        print((least > 0 || min_pile() == 0 ? "Piles " : "Small piles ") + regions[el] + ": " + used[el] + " adventures for about " + gained[el] + " of " + gap[el] + " needed.");
+        print((least > 0 || min_pile() == 0 ? "Piles " : "Small piles ") + regions[el] + ": " + used[el] + " adventures for about " + gained[el] + (all ? " gems." : " of " + gap[el] + " needed."));
 }
 
 void auto_preview(int floor, boolean fights, boolean dig) {
@@ -3071,9 +3073,10 @@ void auto_preview(int floor, boolean fights, boolean dig) {
     foreach id in listed_req if (!(seen contains id) && !(journal contains id)) fresh += 1;
     if (fresh > 0) print(fresh + " listed piles are not on your saved map yet. Auto updates the map first.");
     print("Smallest pile before diamond veins: " + least + " gems (doombo auto minpile N).");
+    boolean all_piles = vein_gem() != 0;
     for el from 2 to 6 {
         int gap = auto_gap(el, true);
-        if (gap == 0) continue;
+        if (gap == 0 && !all_piles) continue;
         plan.reach[el] = pile_projection(el) + pile_buffs(el, 999, false) + pile_potion_bonus(el);
         int big, big_gems, small, small_gems, far, guessed;
         int [int] sizes;
@@ -3090,10 +3093,10 @@ void auto_preview(int floor, boolean fights, boolean dig) {
         foreach i, size in sizes plan.sizes[el, i] = size;
         int total = big_gems + small_gems;
         print("Pile supply " + regions[el] + ": about " + big_gems + " gems in " + big + " piles" +
-            (small > 0 ? ", plus " + small_gems + " in " + small + " small ones" : "") + ", for " + gap + " needed" +
-            (total < gap ? ". Short " + (gap - total) : "") + "." +
+            (small > 0 ? ", plus " + small_gems + " in " + small + " small ones" : "") +
+            (all_piles ? "" : ", for " + gap + " needed" + (total < gap ? ". Short " + (gap - total) : "")) + "." +
             (far > 0 ? " " + far + " need more than " + plan.reach[el] + " resistance." : "") +
-            (guessed > 0 ? " " + guessed + " sizes are guesses." : ""), total < gap ? "orange" : "");
+            (guessed > 0 ? " " + guessed + " sizes are guesses." : ""), !all_piles && total < gap ? "orange" : "");
     }
     foreach second in $booleans[false, true] preview_piles(plan, second, least);
     // Diamonds have no piles and go straight to the second step. Small piles still
@@ -3147,7 +3150,10 @@ void auto_log(auto_total [string] totals, string source, int turns, int gems) {
 }
 
 // Repeat pile runs while they pay. Requirements learned in one round steer the next.
+// Outside goals, piles have no gem targets: one pass takes every element.
 void auto_piles(int floor, boolean second, int least, auto_total [string] totals) {
+    boolean all = vein_gem() != 0;
+    if (all && second) return;
     for round_number from 1 to 10 {
         clear(pile_targets);
         int [int] known;
@@ -3156,8 +3162,8 @@ void auto_piles(int floor, boolean second, int least, auto_total [string] totals
         int wanted = 0;
         int widest = 0;
         for el from 2 to 6 {
-            int gap = auto_gap(el, second);
-            pile_targets[el] = gems_owned(el) + gap;
+            int gap = all ? 99999 : auto_gap(el, second);
+            if (!all) pile_targets[el] = gems_owned(el) + gap;
             wanted += ceil(gap / 40.0);
             widest = max(widest, ceil(gap / 60.0));
         }
