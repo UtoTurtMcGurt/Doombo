@@ -135,6 +135,29 @@ void filter_ids(string json, string field, boolean [int] excluded) {
     while (find(ids)) excluded[to_int(group(ids, 0))] = true;
 }
 
+// Index just past the JSON array that starts at index at, or -1. Strings are skipped,
+// so brackets in room names do not count.
+int array_end(string json, int at) {
+    if (at >= length(json) || char_at(json, at) != "[") return -1;
+    matcher tok = create_matcher('"(?:[^"\\\\]|\\\\.)*"|[\\[\\]]', substring(json, at));
+    int depth = 0;
+    while (find(tok)) {
+        string t = group(tok, 0);
+        if (t == "[") depth += 1;
+        else if (t == "]") {
+            depth -= 1;
+            if (depth == 0) return at + end(tok);
+        }
+    }
+    return -1;
+}
+
+// The feed's "more" flag, read by key after the room list. Missing means false.
+boolean feed_more(string json, int at) {
+    matcher m = create_matcher('[,{]\\s*"more"\\s*:\\s*(true|false)\\s*[,}]', substring(json, at));
+    return find(m) && group(m, 1) == "true";
+}
+
 // Fields KoL may leave out of the feed: read them when present.
 void optional_ids(string json, string field, boolean [int] excluded) {
     if (contains_text(json, '"' + field + '"')) filter_ids(json, field, excluded);
@@ -304,16 +327,16 @@ void update_veins(boolean inspect, boolean collect, int wanted_region) {
         string json = visit_url("crimbo26.php?action=updates&since=" + since + "&mine=1", false);
         pages += 1;
         matcher header = create_matcher('^ *[{]"seq":([0-9]+),"rooms":', json);
-        matcher tail = create_matcher(',"more":(true|false)[,}]', json);
-        if (!find(header) || !find(tail) || !find(create_matcher("[}]\\s*$", json)))
+        int stop = find(header) ? array_end(json, end(header)) : -1;
+        if (stop < 0 || !find(create_matcher("[}]\\s*$", json)))
             abort("Unexpected updates response. Cursor unchanged.");
         int seq = to_int(group(header, 1));
-        more = group(tail, 1) == "true";
+        more = feed_more(json, stop);
         if (seq < feed[-1] || (more && seq <= since)) abort("Unexpected feed sequence. Cursor unchanged.");
         clear(excluded);
         filter_ids(json, "spent", excluded);
         optional_ids(json, "acchidden", excluded);
-        string batch = substring(json, end(header), start(tail));
+        string batch = substring(json, end(header), stop);
         if (!starts_with(batch, "[") || !ends_with(batch, "]")) abort("Invalid room list. Cursor unchanged.");
         matcher revealed = create_matcher('\\[([0-9]+),[0-9]+,[0-9]+,[0-9]+,', batch);
         while (find(revealed)) opened[to_int(group(revealed,1))] = true;
@@ -2375,13 +2398,13 @@ boolean download_map(boolean full) {
         string json = visit_url("crimbo26.php?action=updates&since=" + since + "&mine=1", false);
         pages += 1;
         matcher header = create_matcher('^ *[{]"seq":([0-9]+),"rooms":', json);
-        matcher tail = create_matcher(',"more":(true|false)[,}]', json);
-        if (!find(header) || !find(tail) || !find(create_matcher("[}]\\s*$", json)))
+        int stop = find(header) ? array_end(json, end(header)) : -1;
+        if (stop < 0 || !find(create_matcher("[}]\\s*$", json)))
             return map_failed("Could not read the map response. Map unchanged.");
         int seq = to_int(group(header, 1));
-        more = group(tail, 1) == "true";
+        more = feed_more(json, stop);
         if (seq < since || (more && seq == since)) return map_failed("Unexpected map sequence. Map unchanged.");
-        string batch = substring(json, end(header), start(tail));
+        string batch = substring(json, end(header), stop);
         if (!starts_with(batch, "[") || !ends_with(batch, "]")) return map_failed("Invalid map rows. Map unchanged.");
         int expected = 0;
         matcher opening = create_matcher("\\[[0-9]+,", batch);
