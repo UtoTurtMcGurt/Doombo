@@ -101,6 +101,7 @@ class Offline {
                 Preferences.setBoolean("simUsed", set.contains("used"));
                 Preferences.setBoolean("simBooks", set.contains("books"));
                 Preferences.setBoolean("simSteady", set.contains("steady"));
+                Preferences.setBoolean("simRich", set.contains("rich"));
                 // reset: forget pickups, harvests and bonanzas made by earlier tests.
                 if (set.contains("reset")) {
                     for (String name : new String[]{"piles", "harvest", "claims", "eligibility"})
