@@ -135,6 +135,11 @@ void filter_ids(string json, string field, boolean [int] excluded) {
     while (find(ids)) excluded[to_int(group(ids, 0))] = true;
 }
 
+// Fields KoL may leave out of the feed: read them when present.
+void optional_ids(string json, string field, boolean [int] excluded) {
+    if (contains_text(json, '"' + field + '"')) filter_ids(json, field, excluded);
+}
+
 string vein_result(string html) {
     string plain = to_lower_case(replace_all(create_matcher("(?is)<script.*?</script>|<style.*?</style>|<[^>]*>", html), " "));
     plain = replace_all(create_matcher("\\s+", plain), " ");
@@ -296,7 +301,7 @@ void update_veins(boolean inspect, boolean collect, int wanted_region) {
     boolean more = true;
     int pages = 0;
     while (more && pages < 10) {
-        string json = visit_url("crimbo26.php?action=updates&since=" + since, false);
+        string json = visit_url("crimbo26.php?action=updates&since=" + since + "&mine=1", false);
         pages += 1;
         matcher header = create_matcher('^ *[{]"seq":([0-9]+),"rooms":', json);
         matcher tail = create_matcher(',"more":(true|false)[,}]', json);
@@ -307,7 +312,7 @@ void update_veins(boolean inspect, boolean collect, int wanted_region) {
         if (seq < feed[-1] || (more && seq <= since)) abort("Unexpected feed sequence. Cursor unchanged.");
         clear(excluded);
         filter_ids(json, "spent", excluded);
-        filter_ids(json, "acchidden", excluded);
+        optional_ids(json, "acchidden", excluded);
         string batch = substring(json, end(header), start(tail));
         if (!starts_with(batch, "[") || !ends_with(batch, "]")) abort("Invalid room list. Cursor unchanged.");
         matcher revealed = create_matcher('\\[([0-9]+),[0-9]+,[0-9]+,[0-9]+,', batch);
@@ -2367,7 +2372,7 @@ boolean download_map(boolean full) {
     int changed = 0;
     print(since == 0 ? "Downloading the whole map." : "Downloading map changes since the last run.");
     while (more && pages < 400) {
-        string json = visit_url("crimbo26.php?action=updates&since=" + since, false);
+        string json = visit_url("crimbo26.php?action=updates&since=" + since + "&mine=1", false);
         pages += 1;
         matcher header = create_matcher('^ *[{]"seq":([0-9]+),"rooms":', json);
         matcher tail = create_matcher(',"more":(true|false)[,}]', json);
@@ -2397,10 +2402,10 @@ boolean download_map(boolean full) {
         if (parsed != expected) return map_failed("Read " + parsed + " of " + expected + " rooms on page " + pages + ". Map unchanged.");
         changed += parsed;
         read_towers(json, outer, open);
-        if (contains_text(json, '"spent"') && contains_text(json, '"acchidden"')) {
+        if (contains_text(json, '"spent"')) {
             clear(used);
             filter_ids(json, "spent", used);
-            filter_ids(json, "acchidden", used);
+            optional_ids(json, "acchidden", used);
             listed = true;
         }
         since = seq;

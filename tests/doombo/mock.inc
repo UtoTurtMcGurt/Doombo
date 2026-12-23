@@ -201,7 +201,7 @@ string sim_pile_list(){
 string sim_visit_url(string url,boolean post){
  if(url=="https://crimbo26.lib.co.nz/piles.json" && !post)return sim_pile_list();
  if(url=="crimbo26.php" && !post)return map_page();
- matcher feed_page=create_matcher("^crimbo26[.]php[?]action=updates&since=(0|5[0-9]{2})$",url);
+ matcher feed_page=create_matcher("^crimbo26[.]php[?]action=updates&since=(0|5[0-9]{2})&mine=1$",url);
  if(find(feed_page) && !post){
    if(get_property("simMap")=="true")return map_feed(to_int(group(feed_page,1)));
    if(group(feed_page,1)=="0")return "";
@@ -216,8 +216,8 @@ string sim_visit_url(string url,boolean post){
  if(contains_text(url,"pos=150,0"))abort("Unexpected collected pile");
  if(contains_text(url,"action=poi&pos=151,0"))abort("Unexpected used vein");
  if(contains_text(url,"340,-641"))abort("Unexpected opened wall");
- if((url=="crimbo26.php?action=updates&since=50" || url=="crimbo26.php?action=updates&since=51") && !post)
-   return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[],"acchidden":[]}';
+ if((url=="crimbo26.php?action=updates&since=50&mine=1" || url=="crimbo26.php?action=updates&since=51&mine=1") && !post)
+   return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[]}';
  if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;last_adv=url;in_fight=get_property("simMimic")=="true";return worn==to_item(10893) ? (contains_text(url,"pos=7,8") ? "Your lover's locket emits a brief pulse of warm light as a photo of your foes appears inside it." : "Your lover's locket emits a brief pulse of warm light as a photo of your foe appears inside it.") : "";}
  if(contains_text(url,"action=poi")&&!post){
    last_poi=url;
