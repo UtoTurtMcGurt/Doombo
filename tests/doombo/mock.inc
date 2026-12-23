@@ -1,9 +1,9 @@
 int used=0;
-int gems=0;
-int rubies=0;
+int gems=get_property("simRich")=="true" ? 20000 : 0;
+int rubies=get_property("simRich")=="true" ? 20000 : 0;
 int diamonds=get_property("simRich")=="true" ? 20000 : 0;
 string last_poi="";
-int emeralds=0;
+int emeralds=get_property("simRich")=="true" ? 20000 : 0;
 int oil=1;
 int oil_bonus=0;
 int wearing=0;

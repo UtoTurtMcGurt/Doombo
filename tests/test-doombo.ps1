@@ -189,7 +189,7 @@ try {
         'auto veins ruby'='doombo auto veins [default|hot|cold|stench|spooky|sleaze|goals]'
         'auto veins goals'='Auto vein gem: goals. Veins stop at each gem target.'
         'goals+reset+steady+rich:auto 100 max 6 nocombat'='Auto finished.'
-        'auto veins diamonds'='Auto vein gem: default.'
+        # Pile targets: these run under goals.
         'reset+forget+list:auto preview 100 nopicks'='Public pile list: 8 piles, 2 unusable rows ignored.'
         'reset+forget+list+steady:auto 100 max 8 nocombat nopicks'='Auto piles: 4 adventures'
         'reset+forget+list+part:auto 100 max 3 nocombat nopicks'='200,0 +90 Hell ruby'
@@ -202,6 +202,10 @@ try {
         'reset+forget+steady:auto 100 max 25 nocombat nopicks'='300,0 +60 Hell sapphire'
         'auto minpile 1000'='doombo auto minpile GEMS'
         'auto minpile 20'='Smallest pile before diamond veins: 20 gems.'
+        # Back to diamonds: piles ignore gem targets, so every element with gems in stock still gets its piles.
+        'auto veins diamonds'='Auto vein gem: default.'
+        'list+reset+forget+rich:auto preview 100 nopicks'='Pile supply cold: about 162 gems in 2 piles. 1 need more than 51 resistance.'
+        'list+reset+forget+steady+rich:auto 100 max 8 nocombat nopicks'='Auto piles: 4 adventures'
         # The last 100 gems of a vein count, and auto carries on. No gems still stops,
         # and the next auto skips the bonanza. This blocks bonanzas for the day, so it stays late.
         'reset+offer+lastgems:auto 100 max 2'='Collected 100 Hell emerald at 12,0'
@@ -251,6 +255,8 @@ try {
         $out=[string]$results[$key]
         if (!$out.Contains($tests[$key]) -or $out.Replace('Unexpected Meat change without post-holiday', '') -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
             ($key -eq 'goals+reset+steady+rich:auto 100 max 6 nocombat' -and $out.Contains('Auto: default veins')) -or
+            ($key -eq 'list+reset+forget+rich:auto preview 100 nopicks' -and ($out -match '(Pile supply|Piles) [a-z]+:[^\r\n]*needed' -or !$out.Contains('Piles cold: 2 adventures for about 162 gems.'))) -or
+            ($key -eq 'list+reset+forget+steady+rich:auto 100 max 8 nocombat nopicks' -and (!$out.Contains('200,0 +90 Hell ruby') -or !$out.Contains('500,0 +102 Hell emerald') -or $out.IndexOf('300,0 +60') -gt $out.IndexOf('Gem Vein 70,0'))) -or
             ($key -eq 'update' -and ($out.IndexOf('NEW 12,0  batch 101  diamond') -lt 0 -or $out.IndexOf('NEW 12,0') -gt $out.IndexOf('NEW 11,0  batch 101  hot'))) -or
             ($key -match 'date.morning' -and ([regex]::Matches($out,'left over from before rollover').Count -ne 1 -or $out -cmatch 'Protecting|Rollover protected|override')) -or
             ($key -notmatch 'date.morning' -and $out.Contains('left over from before')) -or
