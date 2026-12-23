@@ -182,8 +182,8 @@ string map_feed(int since){
  string lists='"towers":{"1022000":[0,0]},"spent":[1021000],"acchidden":[]}';
  if(since==0)return '{"seq":500,"rooms":[[1021844,25,3826,0,"",0,""],[1021845,83,3826,7,"Pile of Cold Gems",0,"x.gif"],[1023177,41,3826,13,"",0,""]],"more":true}';
  if(since==500)return '{"seq":600,"rooms":[[1021000,2,0,3,"",0,""],[1022000,1,1,10,"",0,""],[1022001,17,2,3,"",1022000,""],[1021100,6,9,15,"",0,""]],"more":false,'+lists;
- if(since==550)return '{"seq":610,"rooms":[[1021846,81,3826,13,"",0,""]],"more":false,'+lists;
- if(since==560)return '{"seq":620,"rooms":[[1023177,33,3826,13,"",0,""]],"more":false,'+lists;
+ if(since==550)return '{"seq":610,"rooms":[[1021846,81,3826,13,"a]]b",0,""]],"more":false,'+lists;
+ if(since==560)return '{"seq":620,"rooms":[[1023177,33,3826,13,"",0,""]],'+substring(lists,0,length(lists)-1)+',"more":false,"protos":{"8":{"n":"A Whiteboard"}}}';
  abort("Unexpected map page "+since);
  return "";
 }
@@ -217,7 +217,7 @@ string sim_visit_url(string url,boolean post){
  if(contains_text(url,"action=poi&pos=151,0"))abort("Unexpected used vein");
  if(contains_text(url,"340,-641"))abort("Unexpected opened wall");
  if((url=="crimbo26.php?action=updates&since=50&mine=1" || url=="crimbo26.php?action=updates&since=51&mine=1") && !post)
-   return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"more":false,"spent":[]}';
+   return '{"seq":101,"rooms":[[34331,0,1,0,0],[888456,1,0,13,1],[888455,1,0,13,1]],"spent":[],"protos":{"13":{"n":"Vein [x]","k":"vein"}}}';
  if(contains_text(url,"action=adventure")&&!post){used+=1;gems+=2;last_adv=url;in_fight=get_property("simMimic")=="true";return worn==to_item(10893) ? (contains_text(url,"pos=7,8") ? "Your lover's locket emits a brief pulse of warm light as a photo of your foes appears inside it." : "Your lover's locket emits a brief pulse of warm light as a photo of your foe appears inside it.") : "";}
  if(contains_text(url,"action=poi")&&!post){
    last_poi=url;
