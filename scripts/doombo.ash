@@ -1861,7 +1861,7 @@ void zone_drops() {
 }
 
 void help_doombo() {
-    print("Auto: auto preview [RESERVE] shows the plan. auto RESERVE [max ADVENTURES] [nocombat] [nopicks] buys and digs up to 3 pickaxes a leg, then runs bonanza, piles, veins and diamond-room fights. auto minpile GEMS sets the smallest pile taken before diamond veins.");
+    print("Auto: auto preview [RESERVE] shows the plan. auto RESERVE [max ADVENTURES] [nocombat] [nopicks] buys and digs up to 3 pickaxes a leg, then runs bonanza, piles, veins and diamond-room fights. auto minpile GEMS sets the smallest pile taken before diamond veins. auto veins GEM picks the vein gem (default: diamonds; goals stops at gem targets).");
     print("Flip: flip preview [PICKS] shows the plan. flip [PICKS] buys pickaxes from Uncle P's and lists them just under the cheapest other store, stopping when a pick would leave under 100,000 profit. flip keep N sets the picks never listed (default 1).");
     print("Map: map downloads new rooms, walls and points of interest. map full starts over. No adventures.");
     print("Piles: gems preview|survey ELEMENT|all [scan N] or gems run ELEMENT|all MAX_TURNS [reserve N] [each N] [scan N] [min GEMS] [buffs] [potions]");
@@ -2982,6 +2982,19 @@ int min_pile() {
     return find(create_matcher("^[0-9]{1,3}$", saved)) ? to_int(saved) : 20;
 }
 
+// The element auto mines with all its vein adventures: 1 (diamonds) by default.
+// 0 ("goals") mines diamonds, then elements, only up to each gem target.
+int vein_gem() {
+    string saved = get_property("doomboVeinGem");
+    if (saved == "goals") return 0;
+    foreach el, name in regions if (name == saved) return el;
+    return 1;
+}
+
+string vein_gem_name() {
+    return vein_gem() == 0 ? "goals" : regions[vein_gem()];
+}
+
 record auto_plan {
     int left;
     int [int] stock;
@@ -3087,6 +3100,17 @@ void auto_preview(int floor, boolean fights, boolean dig) {
     // beat elemental veins, so they come between the two.
     foreach elemental in $booleans[false, true] {
         if (elemental && least > 0) foreach second in $booleans[false, true] preview_piles(plan, second, 0);
+        int gem = vein_gem();
+        if (!elemental && gem > 0) {
+            if (plan.left > 0 && veins[gem] > 0) {
+                int used = min(plan.left, veins[gem]);
+                plan.left -= used;
+                veins[gem] -= used;
+                plan.stock[gem] += used * 4;
+                print("Veins " + regions[gem] + ": " + used + " adventures for about " + (used * 4) + " gems. " + (veins[gem] + used) + " on the map (doombo auto veins).");
+            }
+            continue;
+        }
         foreach second in $booleans[false, true] foreach el, name in regions {
             if ((el > 1) != elemental || (second && el == 1)) continue;
             int gap = first_step(el) + (second || el == 1 ? 10000 : 0) - plan.stock[el];
@@ -3152,12 +3176,13 @@ void auto_piles(int floor, boolean second, int least, auto_total [string] totals
 }
 
 // Return false when veins stop matching the map, so auto can end early.
-boolean auto_veins(int floor, int el, boolean second, auto_total [string] totals) {
-    while (auto_gap(el, second) > 0 && my_adventures() > floor) {
+// With all, mine until the reserve or until the map has no more veins of that element.
+boolean auto_veins(int floor, int el, boolean second, auto_total [string] totals, boolean all) {
+    while ((all || auto_gap(el, second) > 0) && my_adventures() > floor) {
         int turns = my_adventures();
         int gems = all_gems();
-        int limit = min(turns - floor, max(1, ceil(auto_gap(el, second) / 8.0)));
-        print("Auto: " + regions[el] + " veins, up to " + limit + " adventures, short " + auto_gap(el, second) + ".", "blue");
+        int limit = all ? turns - floor : min(turns - floor, max(1, ceil(auto_gap(el, second) / 8.0)));
+        print("Auto: " + regions[el] + " veins, up to " + limit + " adventures" + (all ? "" : ", short " + auto_gap(el, second)) + ".", "blue");
         harvest("farm veins " + floor + " " + limit + " " + regions[el], map_meta());
         auto_log(totals, "veins", turns, gems);
         if (harvest_state == "unverified") abort("Auto stopped: the last vein could not be verified.");
@@ -3182,6 +3207,20 @@ void auto_run(string command) {
     if (find(size)) {
         if (group(size, 1) != "") set_property("doomboMinPile", group(size, 1));
         print("Smallest pile before diamond veins: " + min_pile() + " gems. 0 takes every pile first.");
+        return;
+    }
+    matcher pick_gem = create_matcher("^auto veins(?: ([a-z]+))?$", command);
+    if (find(pick_gem)) {
+        string want = group(pick_gem, 1);
+        if (want == "diamond" || want == "diamonds") want = "default";
+        boolean known = want == "" || want == "goals";
+        foreach el, name in regions if (name == want) known = true;
+        if (!known) {
+            print("doombo auto veins [default|hot|cold|stench|spooky|sleaze|goals]");
+            return;
+        }
+        if (want != "") set_property("doomboVeinGem", want);
+        print("Auto vein gem: " + vein_gem_name() + (vein_gem() == 0 ? ". Veins stop at each gem target." : ". Every vein adventure goes there until the map runs out."));
         return;
     }
     matcher args = create_matcher("^auto (?:(preview)(?: ([0-9]{1,5}))?|([0-9]{1,5})(?: max ([1-9][0-9]{0,4}))?)((?: nocombat| nopicks)*)$", command);
@@ -3216,7 +3255,9 @@ void auto_run(string command) {
         int least = min_pile();
         foreach second in $booleans[false, true] auto_piles(floor + hold, second, least, totals);
         item tool = vein_tool();
-        // Diamond veins, then whatever still beats elemental veins: the small piles.
+        int gem = vein_gem();
+        // Veins of the chosen gem (diamonds by default) until the reserve or the map runs
+        // out, then whatever still beats elemental veins: the small piles.
         foreach elemental in $booleans[false, true] {
             if (!steady) break;
             if (elemental && least > 0)
@@ -3226,9 +3267,9 @@ void auto_run(string command) {
                 checkpointed = true;
                 if (equip($slot[weapon], tool)) print("Wearing " + tool + " for veins.");
             }
-            if (!elemental) steady = auto_veins(floor + hold, 1, true, totals);
+            if (!elemental) steady = gem == 0 ? auto_veins(floor + hold, 1, true, totals, false) : auto_veins(floor + hold, gem, true, totals, true);
             else foreach second in $booleans[false, true]
-                for el from 2 to 6 if (steady) steady = auto_veins(floor + hold, el, second, totals);
+                for el from 2 to 6 if (steady) steady = auto_veins(floor + hold, el, second, totals, false);
             if (checkpointed) {
                 checkpointed = false;
                 if (!cli_execute("outfit checkpoint")) abort("Check outfit restoration.");

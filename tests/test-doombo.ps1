@@ -182,6 +182,14 @@ try {
         'mine proclaimed lava'='doombo mine proclaimed hot cold'
         # The public pile list and the smallest pile size.
         'auto minpile'='Smallest pile before diamond veins: 20 gems.'
+        # The vein gem: diamonds past every target by default, goals stops at targets.
+        'auto veins'='Auto vein gem: default. Every vein adventure goes there'
+        'reset+steady+rich:auto 100 max 6 nocombat'='Auto: default veins, up to 2 adventures.'
+        'reset+rich:auto preview 100'='(doombo auto veins).'
+        'auto veins ruby'='doombo auto veins [default|hot|cold|stench|spooky|sleaze|goals]'
+        'auto veins goals'='Auto vein gem: goals. Veins stop at each gem target.'
+        'goals+reset+steady+rich:auto 100 max 6 nocombat'='Auto finished.'
+        'auto veins diamonds'='Auto vein gem: default.'
         'reset+forget+list:auto preview 100 nopicks'='Public pile list: 8 piles, 2 unusable rows ignored.'
         'reset+forget+list+steady:auto 100 max 8 nocombat nopicks'='Auto piles: 4 adventures'
         'reset+forget+list+part:auto 100 max 3 nocombat nopicks'='200,0 +90 Hell ruby'
@@ -242,6 +250,7 @@ try {
     foreach ($key in $commands) {
         $out=[string]$results[$key]
         if (!$out.Contains($tests[$key]) -or $out.Replace('Unexpected Meat change without post-holiday', '') -match 'Unexpected|Stack trace|Exception|neverprintthis' -or
+            ($key -eq 'goals+reset+steady+rich:auto 100 max 6 nocombat' -and $out.Contains('Auto: default veins')) -or
             ($key -eq 'update' -and ($out.IndexOf('NEW 12,0  batch 101  diamond') -lt 0 -or $out.IndexOf('NEW 12,0') -gt $out.IndexOf('NEW 11,0  batch 101  hot'))) -or
             ($key -match 'date.morning' -and ([regex]::Matches($out,'left over from before rollover').Count -ne 1 -or $out -cmatch 'Protecting|Rollover protected|override')) -or
             ($key -notmatch 'date.morning' -and $out.Contains('left over from before')) -or
